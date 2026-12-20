@@ -1,0 +1,10 @@
+.env
+.env_oss
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.legacy-projects
+**/*.egg-info
+**/*.pyc
+logs/
+.local-secrets/

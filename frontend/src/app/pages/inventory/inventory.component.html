@@ -1,0 +1,137 @@
+<div class="demo">
+  <main id="main-content" tabindex="-1" class="workspace inventory-workspace">
+    <div class="inventory-heading">
+      <div>
+        <div class="eyebrow">OSS / INVENTORY</div>
+        <h1>Inventory &amp; reconciliation<span>.</span></h1>
+        <p>Find provisioned services or review inventory reconciliation runs.</p>
+      </div>
+      @if (tab() === 'inventory') { <button type="button" class="action" (click)="loadServices()" [disabled]="servicesLoading()">Refresh</button> }
+    </div>
+
+    <div class="inventory-tabs" role="tablist" aria-label="Inventory views" (keydown)="navigateTabs($event)">
+      <button type="button" role="tab" id="tab-inventory" aria-controls="panel-inventory" [attr.aria-selected]="tab() === 'inventory'" [attr.tabindex]="tab() === 'inventory' ? 0 : -1" (click)="selectTab('inventory')">Service inventory</button>
+      <button type="button" role="tab" id="tab-reconciliation" aria-controls="panel-reconciliation" [attr.aria-selected]="tab() === 'reconciliation'" [attr.tabindex]="tab() === 'reconciliation' ? 0 : -1" (click)="selectTab('reconciliation')">Reconciliation console</button>
+    </div>
+
+    <section id="panel-inventory" role="tabpanel" aria-labelledby="tab-inventory" [hidden]="tab() !== 'inventory'">
+    <div class="panel service-list" aria-labelledby="services-title" [attr.aria-busy]="servicesLoading()">
+      <div class="list-heading"><div><div class="eyebrow">TMF638 / SERVICE INVENTORY</div><h2 id="services-title">Provisioned services</h2><p>Find a service by device, partner or state. Open identifiers for its order references.</p></div></div>
+      <form class="filters" [formGroup]="filters" (ngSubmit)="loadServices()">
+        <label>Device ID<input formControlName="deviceId"></label>
+        <label>Partner ID<input formControlName="partnerId" placeholder="Partner UUID"></label>
+        <label>State<select formControlName="state"><option value="">All states</option><option>ACTIVE</option><option>PARKED</option><option>TERMINATED</option><option>FAILED</option><option>DRIFTED</option></select></label>
+        <button class="action" type="submit" [disabled]="servicesLoading()">Search</button>
+      </form>
+      <div class="status-filter-bar" role="group" aria-label="Quick state filters">
+        @for (opt of stateOptions; track opt.value) {
+          <button
+            type="button"
+            class="filter-pill"
+            [class.active]="selectedState() === opt.value"
+            [attr.data-tone]="opt.value ? stateTone(opt.value) : 'accent'"
+            [attr.aria-pressed]="selectedState() === opt.value"
+            [disabled]="servicesLoading()"
+            (click)="filterByState(opt.value)"
+          >{{ opt.label }}</button>
+        }
+      </div>
+      @if (servicesLoading()) { <p class="notice" role="status">Loading services…</p> }
+      @else if (servicesError()) { <p class="error" role="alert">{{ servicesError() }}</p> }
+      @else if (!services().length) { <p class="notice">No services match these filters. Adjust the filters or create an order.</p> }
+      @else {
+        <div class="results-heading"><h3>Results</h3><span>{{ services().length }} shown</span></div>
+        <div class="service-table-wrap" role="region" aria-label="Provisioned services table" tabindex="0">
+          <table class="service-table">
+            <thead>
+              <tr>
+                <th scope="col">Batch ID</th>
+                <th scope="col">Device / Service</th>
+                <th scope="col">State</th>
+                <th scope="col">Partner</th>
+                <th scope="col">Updated</th>
+                <th scope="col" class="col-action">Inspect</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (service of services(); track service.id) {
+                <tr class="service-record" [class.selected-row]="inspectedService()?.id === service.id">
+                  <td class="mono">{{ service.batchId || '—' }}</td>
+                  <th scope="row">
+                    <strong class="mono">{{ service.deviceId }}</strong>
+                    <span class="secondary">{{ service.serviceSpec }}</span>
+                  </th>
+                  <td>
+                    <span class="status-pill" [attr.data-tone]="stateTone(service.state)">{{ service.state }}</span>
+                  </td>
+                  <td class="identifier">{{ service.partnerId }}</td>
+                  <td class="mono cell-date">{{ service.updatedAt | date:'short' }}</td>
+                  <td class="col-action">
+                    <button type="button" class="action" (click)="inspectService(service)"
+                      [attr.aria-label]="'Inspect service for ' + service.deviceId">
+                      Inspect
+                    </button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
+    </section>
+
+    @if (inspectedService(); as service) {
+      <div class="drawer-backdrop" (click)="closeDrawer()"></div>
+      <aside class="drawer-panel" [class.drawer-wide]="drawerTab() === 'traces'" role="dialog" aria-modal="true" [attr.aria-label]="'Service details for ' + service.deviceId">
+        <div class="drawer-header">
+          <div>
+            <div class="eyebrow">TMF638 SERVICE DETAIL</div>
+            <h2 class="mono drawer-title">{{ service.deviceId }}</h2>
+            <div class="drawer-meta">
+              <span class="status-pill" [attr.data-tone]="stateTone(service.state)">{{ service.state }}</span>
+              <span class="secondary mono">{{ service.id }}</span>
+            </div>
+          </div>
+          <button type="button" class="action" (click)="closeDrawer()" aria-label="Close service drawer">Close</button>
+        </div>
+
+        <div class="drawer-tabs" role="tablist" aria-label="Service detail sections">
+          <button type="button" role="tab" [class.active]="drawerTab() === 'details'" [attr.aria-selected]="drawerTab() === 'details'" (click)="drawerTab.set('details')">Details</button>
+          <button type="button" role="tab" [class.active]="drawerTab() === 'traces'" [attr.aria-selected]="drawerTab() === 'traces'" (click)="drawerTab.set('traces')">Traces</button>
+          <button type="button" role="tab" [class.active]="drawerTab() === 'payload'" [attr.aria-selected]="drawerTab() === 'payload'" (click)="drawerTab.set('payload')">Raw JSON</button>
+        </div>
+
+        <div class="drawer-body">
+          @if (drawerTab() === 'details') {
+            <dl class="drawer-dl">
+              <div><dt>Batch ID</dt><dd class="mono">{{ service.batchId || 'Not recorded' }}</dd></div>
+              <div><dt>Service ID</dt><dd class="mono">{{ service.id }}</dd></div>
+              <div><dt>Device ID</dt><dd class="mono">{{ service.deviceId }}</dd></div>
+              <div><dt>Service Specification</dt><dd class="mono">{{ service.serviceSpec }}</dd></div>
+              <div><dt>State</dt><dd><span class="status-pill" [attr.data-tone]="stateTone(service.state)">{{ service.state }}</span></dd></div>
+              <div><dt>Partner ID</dt><dd class="mono">{{ service.partnerId }}</dd></div>
+              <div><dt>Order ID</dt><dd class="mono">{{ service.orderId || 'Not recorded' }}</dd></div>
+              <div><dt>External ID</dt><dd class="mono">{{ service.externalId || 'Not recorded' }}</dd></div>
+              <div><dt>Activation Reference</dt><dd class="mono">{{ service.activationRef || 'Not recorded' }}</dd></div>
+              <div><dt>Updated</dt><dd class="mono">{{ service.updatedAt | date:'medium' }}</dd></div>
+            </dl>
+          } @else if (drawerTab() === 'traces') {
+            @if (service.orderId; as orderId) {
+              <app-trace-viewer [orderId]="orderId"></app-trace-viewer>
+            } @else {
+              <p class="notice">No order ID is recorded for this service, so activation traces are unavailable.</p>
+            }
+          } @else {
+            <p class="secondary" style="margin-bottom: 8px;">TMF638 service inventory record:</p>
+            <pre><code>{{ formatServiceJson(service) }}</code></pre>
+          }
+        </div>
+      </aside>
+    }
+    <section id="panel-reconciliation" role="tabpanel" aria-labelledby="tab-reconciliation" [hidden]="tab() !== 'reconciliation'">
+      <app-reconciliation-console></app-reconciliation-console>
+    </section>
+
+  </main>
+</div>

@@ -1,0 +1,20 @@
+{
+  "uid": "assurance-simulation",
+  "title": "Assurance simulation — illustrative data",
+  "tags": ["simulation", "assurance"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "time": {"from": "now-30m", "to": "now"},
+  "templating": {"list": [{"name": "scenario", "label": "Scenario", "type": "custom", "query": "a,b,loop,rollback", "current": {"text": "a", "value": "a"}, "options": [{"text": "a", "value": "a", "selected": true}, {"text": "b", "value": "b", "selected": false}, {"text": "loop", "value": "loop", "selected": false}, {"text": "rollback", "value": "rollback", "selected": false}]}]},
+  "panels": [
+    {"id": 1, "type": "text", "title": "Simulation only", "gridPos": {"x": 0, "y": 0, "w": 24, "h": 3}, "options": {"mode": "markdown", "content": "## Simulated telemetry — not production data\nSelect a scenario. Samples are scraped every 10 seconds, so fast playback can skip points. Values are the last event per scenario and remain until restart; multiple viewers share them. Each event also produces an OpenTelemetry trace in the trace collector."}},
+    {"id": 2, "type": "timeseries", "title": "Session / attach success", "gridPos": {"x": 0, "y": 3, "w": 12, "h": 8}, "datasource": {"type": "prometheus", "uid": "assurance-simulation-prometheus"}, "targets": [{"refId": "A", "expr": "100 * oss_assurance_demo_success_ratio{simulated=\"true\",scenario=\"$scenario\"}", "legendFormat": "{{scenario}}"}], "fieldConfig": {"defaults": {"unit": "percent", "min": 90, "max": 100}, "overrides": []}},
+    {"id": 3, "type": "timeseries", "title": "Median uplink latency", "gridPos": {"x": 12, "y": 3, "w": 12, "h": 8}, "datasource": {"type": "prometheus", "uid": "assurance-simulation-prometheus"}, "targets": [{"refId": "A", "expr": "oss_assurance_demo_latency_seconds{simulated=\"true\",scenario=\"$scenario\"}", "legendFormat": "{{scenario}}"}], "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []}},
+    {"id": 4, "type": "timeseries", "title": "Error budget burn (99% target)", "gridPos": {"x": 0, "y": 11, "w": 8, "h": 7}, "datasource": {"type": "prometheus", "uid": "assurance-simulation-prometheus"}, "targets": [{"refId": "A", "expr": "oss_assurance_demo_burn_ratio{simulated=\"true\",scenario=\"$scenario\"}", "legendFormat": "burn ×"}]},
+    {"id": 5, "type": "timeseries", "title": "Affected devices / failed attempts", "description": "Scenario b reports failed session attempts; other scenarios report affected devices.", "gridPos": {"x": 8, "y": 11, "w": 8, "h": 7}, "datasource": {"type": "prometheus", "uid": "assurance-simulation-prometheus"}, "targets": [{"refId": "A", "expr": "oss_assurance_demo_affected{simulated=\"true\",scenario=\"$scenario\"}", "legendFormat": "{{scenario}}"}]},
+    {"id": 6, "type": "timeseries", "title": "Event and alarm state", "description": "Alarm: normal=0, warning=1, critical=2, resolved=3. Event numbers start at 1.", "gridPos": {"x": 16, "y": 11, "w": 8, "h": 7}, "datasource": {"type": "prometheus", "uid": "assurance-simulation-prometheus"}, "targets": [{"refId": "A", "expr": "oss_assurance_demo_step{simulated=\"true\",scenario=\"$scenario\"}", "legendFormat": "event"}, {"refId": "B", "expr": "oss_assurance_demo_alarm_level{simulated=\"true\",scenario=\"$scenario\"}", "legendFormat": "alarm"}]},
+    {"id": 7, "type": "stat", "title": "Time since last replay event", "description": "This sample is retained even after a browser closes; a growing age indicates stale simulation state.", "gridPos": {"x": 0, "y": 18, "w": 8, "h": 5}, "datasource": {"type": "prometheus", "uid": "assurance-simulation-prometheus"}, "targets": [{"refId": "A", "expr": "time() - oss_assurance_demo_last_update_seconds{simulated=\"true\",scenario=\"$scenario\"}", "instant": true}], "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []}}
+  ]
+}

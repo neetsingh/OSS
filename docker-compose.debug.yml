@@ -1,0 +1,73 @@
+# Optional end-to-end Docker debug overlay using debugpy (localhost-only ports).
+# Start all 7 backend services in debug mode:
+#   docker compose -f docker-compose.yml -f docker-compose.debug.yml up -d backend order-relay order-orchestrator activation_stub inventory-api inventory-reconciliation trace-collector
+services:
+  backend:
+    ports:
+      - "127.0.0.1:5678:5678"
+    command:
+      - sh
+      - -c
+      - |
+        python3 -c "import debugpy" >/dev/null 2>&1 || python3 -m pip install --no-cache-dir debugpy
+        exec python3 -m debugpy --listen 0.0.0.0:5678 -m uvicorn backend.main:app --host 0.0.0.0 --port 8000
+
+  inventory-api:
+    ports:
+      - "127.0.0.1:5679:5679"
+    command:
+      - sh
+      - -c
+      - |
+        python3 -c "import debugpy" >/dev/null 2>&1 || python3 -m pip install --no-cache-dir debugpy
+        exec python3 -m debugpy --listen 0.0.0.0:5679 -m uvicorn backend.inventory.api:app --host 0.0.0.0 --port 8003
+
+  inventory-reconciliation:
+    ports:
+      - "127.0.0.1:5680:5680"
+    command:
+      - sh
+      - -c
+      - |
+        python3 -c "import debugpy" >/dev/null 2>&1 || python3 -m pip install --no-cache-dir debugpy
+        exec python3 -m debugpy --listen 0.0.0.0:5680 -m uvicorn backend.inventory.reconciliation:app --host 0.0.0.0 --port 8004
+
+  order-relay:
+    ports:
+      - "127.0.0.1:5681:5681"
+    command:
+      - sh
+      - -c
+      - |
+        python3 -c "import debugpy" >/dev/null 2>&1 || python3 -m pip install --no-cache-dir debugpy
+        exec python3 -m debugpy --listen 0.0.0.0:5681 -m backend.orders.relay
+
+  order-orchestrator:
+    ports:
+      - "127.0.0.1:5682:5682"
+    command:
+      - sh
+      - -c
+      - |
+        python3 -c "import debugpy" >/dev/null 2>&1 || python3 -m pip install --no-cache-dir debugpy
+        exec python3 -m debugpy --listen 0.0.0.0:5682 -m backend.orders.orchestrator
+
+  activation_stub:
+    ports:
+      - "127.0.0.1:5683:5683"
+    command:
+      - sh
+      - -c
+      - |
+        python3 -c "import debugpy" >/dev/null 2>&1 || python3 -m pip install --no-cache-dir debugpy
+        exec python3 -m debugpy --listen 0.0.0.0:5683 -m uvicorn backend.orders.activation_stub:app --host 0.0.0.0 --port 8001
+
+  trace-collector:
+    ports:
+      - "127.0.0.1:5684:5684"
+    command:
+      - sh
+      - -c
+      - |
+        python3 -c "import debugpy" >/dev/null 2>&1 || python3 -m pip install --no-cache-dir debugpy
+        exec python3 -m debugpy --listen 0.0.0.0:5684 -m uvicorn backend.core.trace_collector:app --host 0.0.0.0 --port 4318

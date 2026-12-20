@@ -1,0 +1,9 @@
+apiVersion: 1
+providers:
+  - name: Assurance simulation
+    folder: Assurance simulation
+    type: file
+    disableDeletion: false
+    editable: false
+    options:
+      path: /etc/grafana/provisioning/dashboards

@@ -1,0 +1,201 @@
+<div class="demo slo-page">
+  <main id="main-content" tabindex="-1" class="slo-workspace">
+    <!-- Compact Top Bar: Title + Scenario Pills + Playback -->
+    <div class="slo-topbar">
+      <div class="slo-title-group">
+        <span class="eyebrow">ASSURANCE / SLOs</span>
+        <h1>{{ selected().name }}<span>.</span></h1>
+      </div>
+      <div class="slo-scenarios" role="group" aria-label="Choose a simulation scenario">
+        @for (scenario of scenarios; track scenario.id) {
+          <button
+            type="button"
+            class="slo-chip"
+            [class.selected]="selected().id === scenario.id"
+            [attr.aria-pressed]="selected().id === scenario.id"
+            (click)="select(scenario.id)"
+          >
+            <span>{{ scenario.label }}</span>
+            <strong>{{ scenario.name }}</strong>
+          </button>
+        }
+      </div>
+      <div class="slo-controls" aria-label="Simulation playback controls">
+        <button type="button" class="slo-btn" (click)="previous()" [disabled]="step() === 0">Prev</button>
+        <button type="button" class="slo-btn slo-btn-primary" (click)="togglePlay()">{{ playing() ? 'Pause' : 'Play' }}</button>
+        <button type="button" class="slo-btn" (click)="next()" [disabled]="step() === selected().snapshots.length - 1">Next</button>
+        <button type="button" class="slo-btn" (click)="reset()">Reset</button>
+      </div>
+    </div>
+
+    <!-- Compact Horizontal Timeline Strip -->
+    <section class="panel slo-timeline" aria-labelledby="sequence-title">
+      <div class="slo-timeline-head">
+        <div class="slo-timeline-meta">
+          <h2 id="sequence-title">Timeline</h2>
+          <span class="counter">{{ step() + 1 }} / {{ selected().snapshots.length }}</span>
+          <span class="slo-step-caption">{{ current().time }} · {{ current().phase }} — {{ current().title }}</span>
+        </div>
+        <div class="slo-path-inline" aria-label="Service path">
+          @for (layer of selected().layers; track layer; let i = $index) {
+            <span class="slo-path-node" [class.focused]="current().focus === i">{{ layer }}</span>
+            @if (i < selected().layers.length - 1) { <span class="slo-path-arrow" aria-hidden="true">›</span> }
+          }
+        </div>
+      </div>
+      <ol class="slo-stepper">
+        @for (event of selected().snapshots; track event.time; let i = $index) {
+          <li [class.done]="i < step()" [class.current]="i === step()">
+            <button type="button" (click)="selectStep(i)" [attr.aria-current]="i === step() ? 'step' : null">
+              <span class="slo-dot" aria-hidden="true">{{ i < step() ? '✓' : i + 1 }}</span>
+              <span class="slo-step-copy">
+                <span class="slo-step-phase">{{ event.time }} · {{ event.phase }}</span>
+                <strong class="slo-step-title">{{ event.title }}</strong>
+              </span>
+            </button>
+          </li>
+        }
+      </ol>
+    </section>
+
+    <!-- Compact 4-KPI Strip -->
+    <div class="slo-kpi-strip" aria-label="Live simulated metrics">
+      <article class="slo-kpi">
+        <span class="slo-kpi-label">{{ selected().metric }}</span>
+        <strong class="slo-kpi-value">{{ current().success.toFixed(1) }}<small>%</small></strong>
+        <span class="slo-kpi-sub">{{ selected().target }}</span>
+      </article>
+      <article class="slo-kpi">
+        <span class="slo-kpi-label">Median uplink latency</span>
+        <strong class="slo-kpi-value">{{ current().latency }}<small> ms</small></strong>
+        <span class="slo-kpi-sub">Target ≤ 350 ms</span>
+      </article>
+      <article class="slo-kpi">
+        <span class="slo-kpi-label">{{ selected().id === 'b' ? 'Failed attempts' : 'Affected devices' }}</span>
+        <strong class="slo-kpi-value">{{ current().affected }}</strong>
+        <span class="slo-kpi-sub">{{ selected().id === 'b' ? 'of 10,000 attempts' : 'Simulated batch' }}</span>
+      </article>
+      <article class="slo-kpi">
+        <span class="slo-kpi-label">Error budget burn</span>
+        <strong class="slo-kpi-value">{{ burn() }}<small>×</small></strong>
+        <span class="slo-kpi-sub">Error rate ÷ 1% budget</span>
+      </article>
+    </div>
+
+    <!-- Main 2-Column Split (No Page Scroll) -->
+    <div class="slo-split">
+      <!-- Left: Trend Chart + Operator View -->
+      <aside class="panel slo-pane" [attr.data-severity]="current().severity" aria-labelledby="inspector-title">
+        <div class="slo-pane-head">
+          <div>
+            <div class="eyebrow">OPERATOR VIEW &amp; TREND</div>
+            <h2 id="inspector-title">Alarm, trend &amp; evidence</h2>
+          </div>
+          <span class="status-pill" [attr.data-tone]="current().severity === 'critical' ? 'rose' : current().severity === 'warning' ? 'amber' : current().severity === 'resolved' ? 'emerald' : 'slate'">{{ current().severity.toUpperCase() }}</span>
+        </div>
+
+        <div class="slo-pane-body">
+          <!-- Compact Trend Chart -->
+          <div class="slo-chart-wrap">
+            <svg class="slo-chart" viewBox="0 0 400 120" preserveAspectRatio="none" role="img" [attr.aria-label]="'Success rate at this event: ' + current().success.toFixed(1) + ' percent'">
+              <line x1="20" y1="26" x2="380" y2="26" class="gridline"></line>
+              <line x1="20" y1="66" x2="380" y2="66" class="gridline"></line>
+              <line x1="20" y1="106" x2="380" y2="106" class="gridline"></line>
+              <line x1="20" y1="38" x2="380" y2="38" class="target-line"></line>
+              <polyline [attr.points]="chartPoints()" class="chart-line"></polyline>
+              @for (event of visibleEvents(); track event.time; let i = $index) {
+                <circle [attr.cx]="20 + i * (360 / (selected().snapshots.length - 1))" [attr.cy]="110 - (event.success - 90) * 8" r="4" class="chart-dot"></circle>
+              }
+            </svg>
+          </div>
+
+          @for (event of [current()]; track event.time) {
+            <div class="alarm slo-alarm" [class.critical]="event.severity === 'critical'" [class.warning]="event.severity === 'warning'" [class.resolved]="event.severity === 'resolved'">
+              <span class="alarm-icon" aria-hidden="true">{{ event.severity === 'resolved' ? '✓' : '!' }}</span>
+              <div><strong>{{ event.alarm }}</strong><p>{{ event.alarmDetail }}</p></div>
+            </div>
+          }
+
+          <div class="detail-nav slo-detail-nav" aria-label="Supporting information">
+            <button type="button" [class.active]="detail() === 'evidence'" [attr.aria-pressed]="detail() === 'evidence'" (click)="detail.set('evidence')">Evidence</button>
+            <button type="button" [class.active]="detail() === 'impact'" [attr.aria-pressed]="detail() === 'impact'" (click)="detail.set('impact')">Impact &amp; SLA</button>
+            <button type="button" [class.active]="detail() === 'playbook'" [attr.aria-pressed]="detail() === 'playbook'" (click)="detail.set('playbook')">Playbook</button>
+          </div>
+
+          @if (detail() === 'evidence') {
+            <div class="slo-detail-content">
+              <div class="action-callout slo-action">
+                <div class="detail-label">SIMULATED ACTION TAKEN</div>
+                <p>{{ selected().actionsTaken[step()] }}</p>
+              </div>
+              @for (evt of [current()]; track evt.time) {
+                <ul class="evidence-cards slo-evidence" [attr.data-severity]="evt.severity">
+                  @for (item of evt.evidence; track $index) {
+                    <li class="finding-card">
+                      <span class="finding-idx" aria-hidden="true">{{ ($index + 1).toString().padStart(2, '0') }}</span>
+                      <span class="finding-text">{{ item }}</span>
+                    </li>
+                  }
+                </ul>
+              }
+              @if (current().ops; as stepOps) {
+                <div class="slo-ops-box">
+                  <div class="detail-label">{{ stepOps.label }} · {{ current().phase }}</div>
+                  <p class="slo-ops-source">{{ stepOps.source }}</p>
+                  <pre class="slo-cmd"><code>{{ stepOps.command }}</code></pre>
+                </div>
+              }
+            </div>
+          } @else if (detail() === 'impact') {
+            <div class="slo-detail-content">
+              <div class="impact-list">
+                <div><span>RESOURCE</span><strong>{{ selected().id === 'a' ? 'Subscriber core / OSS' : 'BEAM-5' }}</strong></div>
+                <div><span>SERVICE</span><strong>IoT data / device connectivity</strong></div>
+                <div><span>PARTNER</span><strong>Partner A · illustrative</strong></div>
+                <div><span>SLA</span><strong>Monthly 99.0% target</strong></div>
+              </div>
+              <p class="slo-copy">Example: 98.8% vs 99.0% target triggers a 10% credit on eligible charges (\$1,000 × 10% = \$100).</p>
+            </div>
+          } @else {
+            <div class="slo-detail-content">
+              <p class="slo-copy"><strong>Context:</strong> {{ selected().context }}</p>
+              <p class="slo-copy"><strong>Safe automation:</strong> Bound blast radius, require approval for exceptions, verify post-change, retain audit trail.</p>
+              <p class="slo-copy"><strong>Handoff:</strong> Bangalore → Espoo → Mountain View.</p>
+            </div>
+          }
+        </div>
+
+        <div class="slo-pane-foot">
+          <span role="status">
+            @switch (telemetry.status()) {
+              @case ('sending') { Sending event… }
+              @case ('accepted') { Telemetry accepted }
+              @case ('error') { Telemetry unavailable }
+              @default { Telemetry ready }
+            }
+          </span>
+          <div class="slo-foot-links">
+            <a [href]="'http://localhost:3000/d/assurance-simulation/assurance-simulation?var-scenario=' + selected().id" target="_blank" rel="noopener">Grafana ↗</a>
+            <a href="http://localhost:9090/graph?g0.expr=oss_assurance_demo_success_ratio&amp;g0.tab=1" target="_blank" rel="noopener">Prometheus ↗</a>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Right: Live Trace Viewer -->
+      <section class="panel slo-pane" aria-labelledby="slo-trace-title">
+        <div class="slo-pane-head">
+          <div>
+            <div class="eyebrow">DISTRIBUTED TRACE / OPENTELEMETRY</div>
+            <h2 id="slo-trace-title">Trace viewer</h2>
+          </div>
+          <span class="status-pill" [attr.data-tone]="current().severity === 'critical' ? 'rose' : current().severity === 'warning' ? 'amber' : 'indigo'">
+            {{ step() + 1 }} / {{ selected().snapshots.length }} STEPS
+          </span>
+        </div>
+        <div class="slo-pane-body slo-trace-body">
+          <app-trace-viewer [syntheticSpans]="assuranceTraceSpans()"></app-trace-viewer>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>

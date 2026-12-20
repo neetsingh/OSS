@@ -1,0 +1,168 @@
+<div class="demo drift-page">
+  <main id="main-content" tabindex="-1" class="drift-workspace">
+    <!-- Compact Top Bar: Title + Partner + Primary Actions -->
+    <div class="drift-topbar">
+      <div class="drift-title-group">
+        <span class="eyebrow">DRIFT LAB</span>
+        <h1>{{ selected().label }}<span>.</span></h1>
+      </div>
+      <div class="drift-actions">
+        <label class="drift-partner-label">
+          <span>Partner</span>
+          <select #partnerSelect [value]="partnerId()" (change)="partnerId.set(partnerSelect.value)" [disabled]="partnersLoading() || !partners().length || attempt() !== null">
+            @if (!partners().length) { <option value="">No active partner</option> }
+            @for (partner of partners(); track partner.partner_id) { <option [value]="partner.partner_id">{{ partner.external_partner_id }}</option> }
+          </select>
+        </label>
+        <button type="button" class="control primary drift-btn" (click)="playCase()" [disabled]="findings() !== null || submitting() || !partnerId()">
+          {{ submitting() ? 'Submitting…' : 'Play case' }}
+        </button>
+        <button type="button" class="control secondary drift-btn" (click)="reset()" [disabled]="attempt() === null || submitting()">
+          Reset
+        </button>
+      </div>
+    </div>
+
+    <!-- Single-row Scenario Selector Pills -->
+    <div class="scenario-strip" role="group" aria-label="Choose an activation drift scenario">
+      @for (item of cases; track item.id) {
+        <button
+          type="button"
+          class="scenario-chip"
+          [class.selected]="selected().id === item.id"
+          [attr.aria-pressed]="selected().id === item.id"
+          [disabled]="attempt() !== null || submitting()"
+          (click)="chooseCase(item)"
+        >
+          <span class="chip-group">{{ item.group }}</span>
+          <strong>{{ item.label }}</strong>
+        </button>
+      }
+    </div>
+
+    @if (partnersLoading()) { <p class="drift-inline-note" role="status">Loading active partners…</p> }
+    @if (partnerError()) { <p class="error drift-banner" role="alert">{{ partnerError() }} <button type="button" class="retry-inline" (click)="loadPartners()">Retry</button></p> }
+    @if (!partnersLoading() && !partnerError() && !partners().length) { <p class="error drift-banner" role="alert">No active partners available. Add or activate a partner before playing.</p> }
+    @if (submitError()) { <p class="error drift-banner" role="alert">{{ submitError() }}</p> }
+
+    <!-- Compact Horizontal Timeline Strip -->
+    <section class="panel drift-timeline" aria-labelledby="drift-sequence-title">
+      <div class="drift-timeline-head">
+        <div class="drift-timeline-meta">
+          <h2 id="drift-sequence-title">Timeline</h2>
+          <span class="counter">{{ storyStep() + 1 }} / {{ story.length }}</span>
+          <span class="drift-step-caption">{{ story[storyStep()].title }} — {{ story[storyStep()].description }}</span>
+        </div>
+        <div class="drift-playback" role="group" aria-label="Story playback controls" (focusin)="pauseStory()">
+          <button type="button" class="mini-btn" (click)="selectStoryStep(storyStep() - 1)" [disabled]="storyStep() === 0" aria-label="Previous event">Prev</button>
+          <button type="button" class="mini-btn mini-primary" (click)="toggleStory()" [disabled]="submitting() || (!order() && !partnerId())">{{ playingStory() ? 'Pause' : 'Play' }}</button>
+          <button type="button" class="mini-btn" (click)="selectStoryStep(storyStep() + 1)" [disabled]="storyStep() === story.length - 1" aria-label="Next event">Next</button>
+        </div>
+      </div>
+      <ol class="drift-stepper">
+        @for (step of story; track step.title; let index = $index) {
+          <li [class.done]="index < storyStep()" [class.current]="index === storyStep()">
+            <button type="button" (click)="selectStoryStep(index)" [attr.aria-current]="storyStep() === index ? 'step' : null" [attr.title]="step.title + ': ' + step.description">
+              <span class="step-dot" aria-hidden="true">{{ index + 1 }}</span>
+              <span class="step-text">
+                <span class="step-phase">{{ step.phase }}</span>
+                <strong class="step-title">{{ step.title }}</strong>
+              </span>
+            </button>
+          </li>
+        }
+      </ol>
+    </section>
+
+    <!-- Main 2-Column Split Viewport (No Page Scroll) -->
+    <div class="drift-split">
+      <!-- Left: Findings & Side-by-Side Diff -->
+      <aside class="inspector panel drift-pane" [class.compared]="findings() !== null" aria-labelledby="drift-findings-title">
+        <div class="pane-head">
+          <div>
+            <div class="eyebrow">EXPECTED VS OBSERVED</div>
+            <h2 id="drift-findings-title">Findings &amp; evidence</h2>
+          </div>
+          <span class="status-pill" [attr.data-tone]="findings() === null ? 'slate' : 'amber'">{{ findings() === null ? 'PREVIEW' : 'COMPARED' }}</span>
+        </div>
+        <div class="pane-body" role="status">
+          <p class="drift-desc">{{ selected().description }}</p>
+          @let results = displayedFindings();
+          <p class="diff-count">{{ results.length }} {{ results.length === 1 ? 'difference' : 'differences' }} {{ findings() === null ? 'in preview' : 'found' }}</p>
+          @for (finding of results; track finding.field) {
+            <div class="diff-card">
+              <div class="diff-field">
+                <strong class="mono">{{ finding.field }}</strong>
+                <span class="status-pill" data-tone="amber">DRIFT</span>
+              </div>
+              <div class="diff-grid">
+                <div class="diff-side diff-expected">
+                  <span class="diff-label">Expected ({{ finding.expectedSource }}): </span>
+                  <code class="diff-value">{{ finding.expected }}</code>
+                </div>
+                <div class="diff-side diff-observed">
+                  <span class="diff-label">Observed ({{ finding.observedSource }}): </span>
+                  <code class="diff-value">{{ finding.observed }}</code>
+                </div>
+              </div>
+            </div>
+          }
+          @if (results.length) {
+            <div class="suggested-action-box">
+              <div class="detail-label">SUGGESTED ACTION / NOT EXECUTED</div>
+              <p>{{ selected().action }}</p>
+            </div>
+          }
+          @if (selected().verification; as guide) {
+            <div class="verification-box">
+              <div class="detail-label">{{ guide.title }}</div>
+              <ol class="verification-steps">
+                @for (step of guide.steps; track step.source) {
+                  <li><strong>{{ step.source }}</strong> — {{ step.detail }}</li>
+                }
+              </ol>
+              <p class="verification-rule"><strong>Rule:</strong> {{ guide.rule }}</p>
+              <div class="probe-wrap">
+                <span class="probe-label">REALTIME CHECK</span>
+                <pre class="probe-cmd"><code>{{ guide.probe }}</code></pre>
+              </div>
+            </div>
+          }
+          @if (attempt(); as input) {
+            <div class="drift-order-ref">
+              <span>Ref: <strong class="mono">{{ input.externalId }}</strong></span>
+              @if (order(); as submitted) {
+                <span>· <a href="/order-history">Order history</a></span>
+              }
+            </div>
+          }
+        </div>
+      </aside>
+
+      <!-- Right: Live Trace Viewer -->
+      <section class="panel drift-pane drift-trace-pane" aria-labelledby="drift-trace-title">
+        <div class="pane-head">
+          <div>
+            <div class="eyebrow">DISTRIBUTED TRACE / OPENTELEMETRY</div>
+            <h2 id="drift-trace-title">Trace viewer</h2>
+          </div>
+          @if (order(); as submitted) {
+            <span class="status-pill" data-tone="indigo">{{ submitted.status }} · {{ submitted.order_id.slice(0, 8) }}</span>
+          } @else {
+            <span class="status-pill" data-tone="slate">AWAITING RUN</span>
+          }
+        </div>
+        <div class="pane-body drift-trace-body">
+          @if (order(); as submitted) {
+            <app-trace-viewer [orderId]="submitted.order_id" [autoLoad]="true" [syntheticSpans]="driftTraceSpans()"></app-trace-viewer>
+          } @else {
+            <div class="drift-trace-empty">
+              <strong>No trace loaded yet</strong>
+              <p>Select a drift scenario and click <strong>Play case</strong> to submit a tagged order and inspect its live distributed trace here.</p>
+            </div>
+          }
+        </div>
+      </section>
+    </div>
+  </main>
+</div>

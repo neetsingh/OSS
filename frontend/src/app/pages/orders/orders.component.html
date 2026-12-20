@@ -1,0 +1,250 @@
+<div class="demo">
+  <main id="main-content" tabindex="-1" class="workspace">
+    <div class="order-grid">
+      <div class="order-main">
+      <section class="scene order-form-panel" [class.batch-active]="activeTab() === 'batch'" aria-labelledby="create-title">
+        <div class="orders-tabs" role="tablist" aria-label="Activation order modes" (keydown)="navigateTabs($event)">
+          <button type="button" role="tab" id="tab-batch" aria-controls="panel-batch"
+                  [attr.aria-selected]="activeTab() === 'batch'" [attr.tabindex]="activeTab() === 'batch' ? 0 : -1"
+                  (click)="selectTab('batch')">Batch Activations</button>
+          <button type="button" role="tab" id="tab-single" aria-controls="panel-single"
+                  [attr.aria-selected]="activeTab() === 'single'" [attr.tabindex]="activeTab() === 'single' ? 0 : -1"
+                  (click)="selectTab('single')">Single Activation</button>
+        </div>
+
+        <div id="panel-batch" role="tabpanel" aria-labelledby="tab-batch" [hidden]="activeTab() !== 'batch'">
+          <div class="scene-heading">
+            <div><div class="eyebrow">TMF641 / BATCH ACTIVATION</div><h2 id="bulk-title">Batch activations (.xlsx bulk upload)</h2><p>Download the template or generate sample data (up to 500 devices), then upload to create orders under a shared MB batch ID.</p></div>
+            <span class="scene-counter">UP TO 500 ROWS</span>
+          </div>
+          <div class="bulk-panel-body" [attr.aria-busy]="bulkImporting() || sampleGenerating()">
+            @if (!canWriteOrders()) {
+              <p class="ntn-notice" role="status"><strong>Read-only access.</strong> You can look up existing batches, inspect traces, and export reports, but creating or importing orders requires write permission.</p>
+            }
+            @if (canDownloadTemplates()) {
+              <div class="bulk-controls">
+                <button type="button" class="control secondary" (click)="downloadBulkTemplate()">1. Download template (.xlsx)</button>
+                <div class="field bulk-sample-count">
+                  <label for="bulk-sample-count">Number of devices (1–500)</label>
+                  <input id="bulk-sample-count" type="number" min="1" max="500" step="1" [value]="sampleCount()" (input)="updateSampleCount($any($event.target).value)" [disabled]="sampleGenerating()">
+                </div>
+                <button type="button" class="control sample-btn" (click)="generateSampleOrders()" [disabled]="sampleGenerating()">{{ sampleGenerating() ? 'Generating…' : '2. Generate & download sample' }}</button>
+              </div>
+            }
+            @if (canWriteOrders()) {
+              <div class="bulk-controls">
+                <div class="field bulk-file">
+                  <label for="bulk-file">Completed Excel template (.xlsx, max 2 MB)</label>
+                  <input id="bulk-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" (change)="selectBulkFile($event)" [attr.aria-describedby]="bulkError() ? 'bulk-help bulk-error' : 'bulk-help'" [attr.aria-invalid]="bulkError() ? 'true' : null">
+                </div>
+                <button type="button" class="control primary" (click)="importBulkOrders()" [disabled]="bulkImporting()">{{ bulkImporting() ? 'Importing…' : 'Import orders' }}</button>
+              </div>
+            }
+            <div class="bulk-controls">
+              <div class="field bulk-file">
+                <label for="batch-lookup-id">Lookup existing batch by Batch ID</label>
+                <input id="batch-lookup-id" type="text" class="mono-input" placeholder="e.g. MB202612200751_0201 or SB..."
+                       [value]="batchLookupId()" (input)="batchLookupId.set($any($event.target).value)"
+                       (keydown.enter)="$event.preventDefault(); loadBatchById()"
+                       [disabled]="batchLookupLoading()">
+              </div>
+              <button type="button" class="control secondary" (click)="loadBatchById()" [disabled]="batchLookupLoading()">{{ batchLookupLoading() ? 'Loading…' : 'Load batch' }}</button>
+              @if (batchLookupMode() || batchLookupId()) {
+                <button type="button" class="control secondary" (click)="clearBatchLookup()" [disabled]="batchLookupLoading()">Clear</button>
+              }
+            </div>
+            <p id="bulk-help" class="field-help">Enter IMSI/SUPI and MSISDN as text to preserve leading zeroes. Valid rows are submitted independently; rejected rows include a reason. Activation is simulated.</p>
+            @if (bulkError()) { <p id="bulk-error" class="form-error" role="alert">{{ bulkError() }}</p> }
+            <p class="ntn-status" role="status">@if (bulkResult(); as result) { @if (result.batchId) { Batch {{ result.batchId }} · }@if (batchLookupMode()) { {{ result.results.length }} order(s) loaded ({{ result.accepted }} completed; {{ result.rejected }} failed/held). } @else if (result.created !== undefined && result.replayed !== undefined) { {{ result.created }} created; {{ result.replayed }} replayed; {{ result.rejected }} rejected. } @else { {{ result.accepted }} accepted; {{ result.rejected }} rejected. } }</p>
+            @if (bulkResult(); as result) {
+              <div class="bulk-results" tabindex="0" role="region" aria-label="Bulk import results">
+                <table>
+                  <caption>Import results by spreadsheet row</caption>
+                  <thead><tr><th scope="col">Batch ID</th><th scope="col">Row</th><th scope="col">Client reference</th><th scope="col">Result</th><th scope="col">Details</th><th scope="col" class="col-action">Inspect</th></tr></thead>
+                  <tbody>
+                    @for (row of result.results; track row.row) {
+                      <tr [class.selected-row]="!!row.orderId && inspectedBatchOrder()?.orderId === row.orderId">
+                        <td class="mono">{{ row.batchId || (row.status === 'accepted' ? result.batchId : null) || '—' }}</td>
+                        <td>{{ row.row }}</td>
+                        <td>{{ row.reference || 'Not provided' }}</td>
+                        <td>{{ row.status === 'accepted' && row.created === false ? 'replayed' : row.status }}</td>
+                        <td>{{ row.message }} @if (row.orderId) { <span class="mono">Order: {{ row.orderId }}</span> }</td>
+                        <td class="col-action">
+                          @if (row.orderId) {
+                            <button type="button" class="control secondary inspect-btn"
+                                    (click)="inspectBatchOrder(row, result.batchId)"
+                                    [attr.aria-label]="'Inspect trace for ' + (row.reference || row.orderId)">
+                              Inspect
+                            </button>
+                          } @else {
+                            <span class="muted">—</span>
+                          }
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            } @else {
+              <p class="log-empty batch-empty">Import an Excel workbook to view created and replayed orders here. Click Inspect on any order row to open its trace drawer.</p>
+            }
+          </div>
+        </div>
+
+        <div id="panel-single" role="tabpanel" aria-labelledby="tab-single" [hidden]="activeTab() !== 'single'">
+        <div class="single-tab-layout">
+          <aside class="sequence panel" aria-labelledby="sequence-title">
+            <div class="section-header"><div><div class="eyebrow">ACTIVATION TIMELINE</div><h2 id="sequence-title">Sequence of events</h2></div><span class="counter">{{ observedCount() }} / {{ steps.length - 1 }} recorded</span></div>
+            <ol class="tree">
+              @for (step of steps; track step.tier; let i = $index) {
+                <li [class.done]="stepEvents()[i]" [class.current]="currentIndex() === i">
+                  <button type="button" (click)="selectStep(i)" [attr.aria-current]="currentIndex() === i ? 'step' : null">
+                    <span class="node" aria-hidden="true">{{ i + 1 }}</span>
+                    <span class="node-copy"><span class="node-meta">{{ step.tier }}</span><strong>{{ step.title }}</strong><small>{{ stepState(i) }}@if (stepEvents()[i]; as event) { · {{ event.occurred_at | date:'HH:mm:ss' }} }</small></span>
+                  </button>
+                </li>
+              }
+            </ol>
+            <div class="current-step" aria-live="polite">
+              <div class="event-phase">SELECTED / {{ currentStep().tier }}</div>
+              <h3>{{ currentStep().title }}</h3>
+              <p>{{ currentStep().description }}</p>
+              @if (currentEvidence(); as event) {
+                <div class="evidence-line"><strong>Observed:</strong> {{ event.message }}</div>
+              } @else if (currentStep().tier === 'PREPARE') { <div class="evidence-line">Form preparation is not a recorded event.</div> }
+              @else { <div class="evidence-line">Awaiting event.</div> }
+            </div>
+          </aside>
+          <div class="single-form-col">
+        <div class="scene-heading">
+          <div><div class="eyebrow">TMF641 / DEVICE ACTIVATION</div><h2 id="create-title">Create a device activation order</h2><p>Use an active partner and a unique client reference.</p></div>
+          <span class="scene-counter">LIVE WORKFLOW</span>
+        </div>
+          <form class="order-form" [formGroup]="ntnForm" (ngSubmit)="submitNtn()" [attr.aria-busy]="submitting()">
+            <p class="ntn-notice"><strong>Simulation only.</strong> No network provisioning.</p>
+            @if (metadataLoading()) { <p class="field-help" role="status">Loading reference suggestions…</p> }
+            @if (metadataError()) { <p class="form-error" role="alert">{{ metadataError() }} <button type="button" class="metadata-retry" (click)="loadMetadata()">Retry</button></p> }
+            @if (!metadataLoading() && !metadataError() && defaultsNotice()) { <p class="field-help" role="status">{{ defaultsNotice() }}</p> }
+            <div class="form-grid">
+              <div class="field"><div class="label-row"><label for="ntn-batch-id">Batch ID</label><button type="button" class="generate-identifier" (click)="generateBatchId()">Generate</button></div><input id="ntn-batch-id" class="mono-input" [formControl]="orderForm.controls.batchId" readonly aria-describedby="ntn-batch-help"><p id="ntn-batch-help" class="field-help sr-hint">Single orders use SB prefix; Excel bulk uploads share an MB prefix.</p></div>
+              <div class="field"><label for="ntn-partner">Active partner</label><select id="ntn-partner" [formControl]="orderForm.controls.partnerId" required [attr.aria-invalid]="orderForm.controls.partnerId.touched && orderForm.controls.partnerId.invalid" [attr.aria-describedby]="orderForm.controls.partnerId.touched && orderForm.controls.partnerId.invalid ? 'ntn-form-error' : null"><option value="">Select a partner</option>@for (partner of partners(); track partner.partner_id) { <option [value]="partner.partner_id">{{ partner.external_partner_id }} · {{ partner.partner_id }}</option> }</select></div>
+              <div class="field"><div class="label-row"><label for="ntn-reference">Client order reference</label><button type="button" class="generate-identifier" (click)="generateReference(); referenceInput.focus()">Generate</button></div><input #referenceInput id="ntn-reference" class="mono-input" [formControl]="orderForm.controls.clientOrderId" maxlength="200" required [attr.aria-invalid]="orderForm.controls.clientOrderId.touched && orderForm.controls.clientOrderId.invalid" [attr.aria-describedby]="orderForm.controls.clientOrderId.touched && orderForm.controls.clientOrderId.invalid ? 'ntn-form-error' : null"></div>
+              <div class="field">
+                <label for="ntn-spec-selection">Service specification ID</label>
+                <select id="ntn-spec-selection" [formControl]="specificationSelection" aria-describedby="ntn-spec-help">
+                  <option value="" disabled>{{ metadataLoading() ? 'Loading specifications…' : 'Select a specification' }}</option>
+                  @if (ntnForm.controls.specificationId.value && !isKnownSpecification(ntnForm.controls.specificationId.value)) {
+                    <option [value]="ntnForm.controls.specificationId.value">Current / custom: {{ ntnForm.controls.specificationId.value }}</option>
+                  }
+                  @for (item of metadataFor('serviceSpecification'); track item.code) {
+                    <option [value]="item.code">{{ item.label }} · {{ item.code }}</option>
+                  }
+                </select>
+              </div>
+              <div class="field"><label for="ntn-spec">Specification ID (editable)</label><input id="ntn-spec" formControlName="specificationId" maxlength="200" required [attr.aria-invalid]="ntnForm.controls.specificationId.touched && ntnForm.controls.specificationId.invalid" [attr.aria-describedby]="ntnForm.controls.specificationId.touched && ntnForm.controls.specificationId.invalid ? 'ntn-form-error' : null"></div>
+              <div class="field"><label for="ntn-name">Service specification name (optional)</label><input id="ntn-name" formControlName="specificationName" maxlength="200"></div>
+              <div class="field"><div class="label-row"><label for="ntn-imsi">IMSI/SUPI</label><button type="button" class="generate-identifier" (click)="generateIdentifier('imsi'); imsiInput.focus()">Generate</button></div><input #imsiInput id="ntn-imsi" class="mono-input" formControlName="imsi" inputmode="numeric" maxlength="15" required [attr.aria-describedby]="ntnForm.controls.imsi.touched && ntnForm.controls.imsi.invalid ? 'ntn-imsi-help ntn-form-error' : 'ntn-imsi-help'" [attr.aria-invalid]="ntnForm.controls.imsi.touched && ntnForm.controls.imsi.invalid"><p id="ntn-imsi-help" class="field-help sr-hint">5–15 digits.</p></div>
+              <div class="field"><div class="label-row"><label for="ntn-msisdn">MSISDN</label><button type="button" class="generate-identifier" (click)="generateIdentifier('msisdn'); msisdnInput.focus()">Generate</button></div><input #msisdnInput id="ntn-msisdn" class="mono-input" formControlName="msisdn" inputmode="tel" maxlength="16" required [attr.aria-describedby]="ntnForm.controls.msisdn.touched && ntnForm.controls.msisdn.invalid ? 'ntn-msisdn-help ntn-form-error' : 'ntn-msisdn-help'" [attr.aria-invalid]="ntnForm.controls.msisdn.touched && ntnForm.controls.msisdn.invalid"><p id="ntn-msisdn-help" class="field-help sr-hint">7–15 digits, optional leading +, cannot start with 0.</p></div>
+              <div class="field"><label for="ntn-imsi-type">IMSI/SUPI type</label><select id="ntn-imsi-type" formControlName="imsiType" required><option value="OSS_LOCAL">{{ metadataLabel('imsiType', 'OSS_LOCAL', 'OSS local') }}</option><option value="MNO_ROAMING">{{ metadataLabel('imsiType', 'MNO_ROAMING', 'MNO roaming') }}</option></select></div>
+                <div class="field"><label for="ntn-subscriber-state">Requested subscriber state</label><select id="ntn-subscriber-state" formControlName="subscriberState" required><option value="ACTIVE">{{ metadataLabel('subscriberState', 'ACTIVE', 'Active') }}</option><option value="PARKED">{{ metadataLabel('subscriberState', 'PARKED', 'Parked / pre-provisioned') }}</option></select></div>
+                @if (ntnForm.controls.imsiType.value === 'MNO_ROAMING') {
+                  <fieldset class="field route-picker" [formGroup]="roamingRoutes" [attr.aria-describedby]="roamingError() ? 'ntn-route-help ntn-route-error' : 'ntn-route-help'">
+                    <legend>Roaming routes <span class="legend-hint">(select ≥1; hover for protocol)</span></legend>
+                    <div class="route-presets" role="group" aria-label="Common roaming route presets">
+                      <span class="route-presets-label">Presets (multi-tech):</span>
+                      <button type="button" class="route-preset-btn" (click)="applyRoutePreset('4g-std')" title="Toggle S6a, S8, SGd">4G Standard</button>
+                      <button type="button" class="route-preset-btn" (click)="applyRoutePreset('4g-iot')" title="Toggle S6a, SGd, T6a, T6b">4G IoT / NIDD</button>
+                      <button type="button" class="route-preset-btn" (click)="applyRoutePreset('5g-std')" title="Toggle N8, N12, N13, N9, N20, N21">5G Standard</button>
+                      <button type="button" class="route-preset-btn" (click)="applyRoutePreset('5g-iot')" title="Toggle N8, N12, N20, N29, N33">5G IoT / NEF</button>
+                      <button type="button" class="route-preset-btn" (click)="applyRoutePreset('dual')" title="Toggle 4G Standard + 5G Standard">4G + 5G Dual</button>
+                      <button type="button" class="route-preset-btn" (click)="applyRoutePreset('all-4g')" title="Toggle all 4G / NB-IoT NTN routes">All 4G</button>
+                      <button type="button" class="route-preset-btn" (click)="applyRoutePreset('all-5g')" title="Toggle all 5G NR-NTN routes">All 5G</button>
+                      <button type="button" class="route-preset-btn route-preset-clear" (click)="applyRoutePreset('clear')">Clear</button>
+                    </div>
+                    <div class="route-grid">
+                      <div class="route-tech">
+                        <div class="route-tech-title">4G / NB-IoT NTN</div>
+                        <div class="route-row"><span class="route-fn">Auth</span><label [title]="metadataLabel('roamingRoute', 'S6a', 'S6a · Diameter')"><input type="checkbox" formControlName="S6a">S6a</label></div>
+                        <div class="route-row"><span class="route-fn">Data</span><label [title]="metadataLabel('roamingRoute', 'S8', 'S8 · GTP-U/GTP-C')"><input type="checkbox" formControlName="S8">S8</label></div>
+                        <div class="route-row"><span class="route-fn">SMS</span><label [title]="metadataLabel('roamingRoute', 'SGd', 'SGd · Diameter')"><input type="checkbox" formControlName="SGd">SGd</label><label [title]="metadataLabel('roamingRoute', 'S6c', 'S6c · Diameter')"><input type="checkbox" formControlName="S6c">S6c</label></div>
+                        <div class="route-row"><span class="route-fn">IoT</span><label [title]="metadataLabel('roamingRoute', 'T6a', 'T6a · SCEF')"><input type="checkbox" formControlName="T6a">T6a</label><label [title]="metadataLabel('roamingRoute', 'T6b', 'T6b · SCEF')"><input type="checkbox" formControlName="T6b">T6b</label></div>
+                      </div>
+                      <div class="route-tech">
+                        <div class="route-tech-title">5G NR-NTN</div>
+                        <div class="route-row"><span class="route-fn">Auth</span><label [title]="metadataLabel('roamingRoute', 'N8', 'N8 · SEPP')"><input type="checkbox" formControlName="N8">N8</label><label [title]="metadataLabel('roamingRoute', 'N12', 'N12 · SEPP')"><input type="checkbox" formControlName="N12">N12</label><label [title]="metadataLabel('roamingRoute', 'N13', 'N13 · SEPP')"><input type="checkbox" formControlName="N13">N13</label></div>
+                        <div class="route-row"><span class="route-fn">Data</span><label [title]="metadataLabel('roamingRoute', 'N9', 'N9 · vUPF↔hUPF')"><input type="checkbox" formControlName="N9">N9</label></div>
+                        <div class="route-row"><span class="route-fn">SMS</span><label [title]="metadataLabel('roamingRoute', 'N20', 'N20 · SMSF')"><input type="checkbox" formControlName="N20">N20</label><label [title]="metadataLabel('roamingRoute', 'N21', 'N21 · SMSF')"><input type="checkbox" formControlName="N21">N21</label></div>
+                        <div class="route-row"><span class="route-fn">IoT</span><label [title]="metadataLabel('roamingRoute', 'N29', 'N29 · NEF')"><input type="checkbox" formControlName="N29">N29</label><label [title]="metadataLabel('roamingRoute', 'N33', 'N33 · NEF')"><input type="checkbox" formControlName="N33">N33</label></div>
+                      </div>
+                    </div>
+                    <p id="ntn-route-help" class="field-help sr-hint">Select at least one route for simulated partner policy.</p>
+                    @if (roamingError()) { <p id="ntn-route-error" class="form-error" role="alert">{{ roamingError() }}</p> }
+                  </fieldset>
+              }
+              <div class="field"><label for="ntn-data-mode">Data mode</label><select id="ntn-data-mode" formControlName="dataMode" required><option value="NIDD">{{ metadataLabel('dataMode', 'NIDD', 'NIDD') }}</option><option value="IP">{{ metadataLabel('dataMode', 'IP', 'IP') }}</option></select></div>
+              <div class="field"><label for="ntn-apn">APN name</label><input id="ntn-apn" formControlName="apnName" list="ntn-apns" maxlength="200" required [attr.aria-invalid]="ntnForm.controls.apnName.touched && ntnForm.controls.apnName.invalid" [attr.aria-describedby]="ntnForm.controls.apnName.touched && ntnForm.controls.apnName.invalid ? 'ntn-form-error' : null"><datalist id="ntn-apns">@for (item of metadataFor('apnName'); track item.code) { <option [value]="item.code">{{ item.label }}</option> }</datalist></div>
+              <div class="field"><label for="ntn-regions">Allowed regions</label><input id="ntn-regions" formControlName="allowedRegions" list="ntn-region-options" maxlength="200" required placeholder="US, CA, IN" [attr.aria-invalid]="ntnForm.controls.allowedRegions.touched && ntnForm.controls.allowedRegions.invalid"><datalist id="ntn-region-options">@for (item of metadataFor('region'); track item.code) { <option [value]="item.code">{{ item.label }}</option> }</datalist></div>
+              <div class="field"><label for="ntn-qos">QoS tier</label><input id="ntn-qos" formControlName="qosTier" list="ntn-qos-options" maxlength="200" required [attr.aria-invalid]="ntnForm.controls.qosTier.touched && ntnForm.controls.qosTier.invalid" [attr.aria-describedby]="ntnForm.controls.qosTier.touched && ntnForm.controls.qosTier.invalid ? 'ntn-form-error' : null"><datalist id="ntn-qos-options">@for (item of metadataFor('qosTier'); track item.code) { <option [value]="item.code">{{ item.label }}</option> }</datalist></div>
+              <div class="field"><label for="ntn-priority">Priority</label><input id="ntn-priority" formControlName="priority" list="ntn-priority-options" maxlength="200" required [attr.aria-invalid]="ntnForm.controls.priority.touched && ntnForm.controls.priority.invalid" [attr.aria-describedby]="ntnForm.controls.priority.touched && ntnForm.controls.priority.invalid ? 'ntn-form-error' : null"><datalist id="ntn-priority-options">@for (item of metadataFor('priority'); track item.code) { <option [value]="item.code">{{ item.label }}</option> }</datalist></div>
+            </div>
+            @if ((ntnForm.touched && ntnForm.invalid) || (orderForm.controls.partnerId.touched && orderForm.controls.partnerId.invalid) || (orderForm.controls.clientOrderId.touched && orderForm.controls.clientOrderId.invalid)) {
+              <p id="ntn-form-error" class="form-error" role="alert">{{ formErrorMessage() }}</p>
+            }
+            @if (partnersLoading()) { <p class="field-help" role="status">Loading active partners…</p> }
+            @if (partnerError()) { <p class="form-error" role="alert">{{ partnerError() }}</p> }
+            @if (!partnersLoading() && !partnerError() && partners().length === 0) { <p class="form-error" role="status">No active partners found. Add one before submitting.</p> }
+            @if (submitError()) { <p class="form-error" role="alert">{{ submitError() }}</p> }
+            @if (ntnStatus()) { <p class="ntn-status" role="status">{{ ntnStatus() }}</p> }
+            @if (trackingError()) { <p class="form-error" role="alert">{{ trackingError() }}</p> }
+            @if (issues().length) {
+              <div class="form-error" role="alert"><strong>Workflow issues</strong>@for (issue of issues(); track issue.event_id) { <p>{{ displayEventTier(issue.tier) }} · {{ issue.level }}: {{ issue.message }}</p> }</div>
+            }
+            <div class="controls form-controls">
+              <button type="submit" class="control primary" [disabled]="!canWriteOrders() || submitting() || partnersLoading() || partners().length === 0">{{ submitting() ? 'Submitting…' : 'Submit NTN order →' }}</button>
+              <button type="button" class="control secondary" (click)="resetNtnForm()" [disabled]="submitting()">Clear</button>
+              <span class="playback-note">One item · idempotent submission</span>
+            </div>
+          </form>
+          </div>
+        </div>
+        </div>
+      </section>
+
+      @if (activeTab() === 'single') {
+        <section class="log-console orders-trace-panel" aria-labelledby="console-title">
+        <div class="log-heading">
+          <div><div class="eyebrow">DISTRIBUTED TRACE / OPENTELEMETRY</div><h2 id="console-title">Trace viewer</h2></div>
+          <span class="log-status" role="status">{{ trackingError() ? 'REFRESH ERROR' : trackingOrderId() ? 'ORDER ' + trackingOrderId().slice(0, 8) : 'AWAITING ORDER' }}</span>
+        </div>
+        @if (trackingOrderId(); as orderId) {
+          <div class="orders-trace-body">
+            <app-trace-viewer [orderId]="orderId"></app-trace-viewer>
+          </div>
+        } @else {
+          <p class="log-empty">Submit a device activation order to inspect its distributed trace.</p>
+        }
+        </section>
+      }
+      </div>
+    </div>
+    @if (inspectedBatchOrder(); as inspected) {
+      <div class="drawer-backdrop" (click)="closeBatchDrawer()"></div>
+      <aside class="drawer-panel drawer-wide" role="dialog" aria-modal="true" [attr.aria-label]="'Trace details for ' + inspected.reference">
+        <div class="drawer-header">
+          <div>
+            <div class="eyebrow">TMF641 ORDER TRACE</div>
+            <h2 class="mono drawer-title">{{ inspected.reference }}</h2>
+            <div class="drawer-meta">
+              <span class="mono muted">Batch: {{ inspected.batchId }}</span>
+              <span class="mono muted">Order: {{ inspected.orderId }}</span>
+            </div>
+          </div>
+          <button type="button" class="control secondary" (click)="closeBatchDrawer()" aria-label="Close trace drawer">Close</button>
+        </div>
+        <div class="drawer-body">
+          <app-trace-viewer [orderId]="inspected.orderId"></app-trace-viewer>
+        </div>
+      </aside>
+    }
+  </main>
+</div>

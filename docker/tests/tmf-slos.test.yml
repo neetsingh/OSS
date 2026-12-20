@@ -1,0 +1,52 @@
+rule_files:
+  - ../prometheus-rules/orders.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'oss_order_results_total{outcome="completed"}'
+        values: '0+98x10'
+      - series: 'oss_order_results_total{outcome="manual_review"}'
+        values: '0+2x10'
+      - series: 'oss_activation_request_duration_seconds_bucket{le="2"}'
+        values: '0+50x10'
+      - series: 'oss_activation_request_duration_seconds_bucket{le="5"}'
+        values: '0+100x10'
+      - series: 'oss_activation_request_duration_seconds_bucket{le="+Inf"}'
+        values: '0+100x10'
+      - series: 'oss_activation_request_duration_seconds_count'
+        values: '0+100x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: OrderSuccessRateSLOBreach
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Order success rate is below 99%"
+      - eval_time: 5m
+        alertname: ActivationLatencySLOBreach
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Activation p95 latency exceeds two seconds"
+  - interval: 1m
+    input_series:
+      - series: 'oss_order_results_total{outcome="completed"}'
+        values: '0+100x10'
+      - series: 'oss_order_results_total{outcome="manual_review"}'
+        values: '0+0x10'
+      - series: 'oss_activation_request_duration_seconds_bucket{le="2"}'
+        values: '0+100x10'
+      - series: 'oss_activation_request_duration_seconds_bucket{le="+Inf"}'
+        values: '0+100x10'
+      - series: 'oss_activation_request_duration_seconds_count'
+        values: '0+100x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: OrderSuccessRateSLOBreach
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: ActivationLatencySLOBreach
+        exp_alerts: []

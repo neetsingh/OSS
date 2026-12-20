@@ -1,0 +1,247 @@
+<div class="demo">
+  <main id="main-content" tabindex="-1" class="workspace inventory-workspace">
+    <div class="inventory-heading">
+      <div>
+        <div class="eyebrow">TMF641 / SERVICE ORDERS</div>
+        <h1>Order history<span>.</span></h1>
+        <p>Inspect activation order states, recorded event timelines, and TMF641 payloads.</p>
+      </div>
+      <button type="button" class="action" (click)="refresh()" [disabled]="loading()">Refresh</button>
+    </div>
+
+    <div class="kpi-strip" aria-label="Page summary metrics">
+      <article class="kpi-card">
+        <span class="kpi-label">Page Success Rate</span>
+        <strong class="kpi-value tabular">{{ successRate() }}</strong>
+        <small>{{ completedCount() }} of {{ orders().length }} completed</small>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Active / Orchestrating</span>
+        <strong class="kpi-value tabular tone-indigo-text">{{ activeCount() }}</strong>
+        <small>Accepted or in progress</small>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Needs Attention / DLQ</span>
+        <strong class="kpi-value tabular" [class.tone-rose-text]="attentionCount() > 0">{{ attentionCount() }}</strong>
+        <small>Failed, held, or manual review</small>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Current Page</span>
+        <strong class="kpi-value tabular">Page {{ pageNumber() }}</strong>
+        <small>{{ orders().length }} order(s) loaded</small>
+      </article>
+    </div>
+
+    <section class="panel order-list" aria-labelledby="orders-title" [attr.aria-busy]="loading()">
+      <div class="list-heading">
+        <div>
+          <h2 id="orders-title">Orders</h2>
+          <p>Newest first · Up to 20 per page · Click Inspect to open the lifecycle drawer.</p>
+        </div>
+        <div class="export-bar" role="group" aria-label="Export order history to CSV">
+          <label class="export-field">
+            <span>From</span>
+            <input type="datetime-local" [value]="exportStart()" (input)="exportStart.set($any($event.target).value)" [disabled]="exporting()" />
+          </label>
+          <label class="export-field">
+            <span>To</span>
+            <input type="datetime-local" [value]="exportEnd()" (input)="exportEnd.set($any($event.target).value)" [disabled]="exporting()" />
+          </label>
+          <button type="button" class="action export-btn" (click)="exportCsv()" [disabled]="exporting()">
+            {{ exporting() ? 'Exporting…' : 'Export CSV' }}
+          </button>
+        </div>
+      </div>
+
+      @if (exportError()) { <p class="error" role="alert">{{ exportError() }}</p> }
+      <div class="status-filter-bar" role="group" aria-label="Filter orders by status">
+        @for (opt of statusFilterOptions(); track opt.id) {
+          <button
+            type="button"
+            class="filter-pill"
+            [class.active]="statusFilter() === opt.id"
+            [attr.data-tone]="opt.tone"
+            [attr.aria-pressed]="statusFilter() === opt.id"
+            [disabled]="loading()"
+            (click)="setStatusFilter(opt.id)"
+          >{{ opt.label }}</button>
+        }
+      </div>
+      @if (loading()) {
+        <div class="skeleton-list" role="status" aria-label="Loading orders">
+          <div class="skeleton-row"></div>
+          <div class="skeleton-row"></div>
+          <div class="skeleton-row"></div>
+          <div class="skeleton-row"></div>
+        </div>
+      }
+      @if (listError()) { <p class="error" role="alert">{{ listError() }}</p> }
+      @if (!loading() && !listError() && !orders().length) {
+        <div class="empty-state">
+          <h3>No orders found</h3>
+          @if (statusFilter() !== 'all') {
+            <p>No orders match the selected status filter.</p>
+            <button type="button" class="action" style="margin-top: 10px;" (click)="setStatusFilter('all')">Show all orders</button>
+          } @else {
+            <p>Submit a TMF641 activation order in Device Activation Orders to populate history.</p>
+          }
+        </div>
+      }
+
+      @if (!loading() && orders().length) {
+        <div class="history-table-wrap" role="region" aria-label="Order history table" tabindex="0">
+          <table class="history-table">
+            <thead>
+              <tr>
+                <th scope="col">Batch ID</th>
+                <th scope="col">Order Reference / ID</th>
+                <th scope="col">Device / Specification</th>
+                <th scope="col">State</th>
+                <th scope="col">Config / Connectivity</th>
+                <th scope="col">Updated</th>
+                <th scope="col" class="col-action">Inspect</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (order of filteredOrders(); track order.order_id) {
+                <tr [class.selected-row]="expandedOrder() === order.order_id">
+                  <td class="mono">{{ order.batch_id || '—' }}</td>
+                  <td>
+                    <dl class="inline-ref">
+                      <div><dt>Client order reference</dt><dd class="mono strong-ref">{{ order.partner_order_ref }}</dd></div>
+                      <div><dt>Order ID</dt><dd class="mono muted-id">{{ order.order_id }}</dd></div>
+                    </dl>
+                  </td>
+                  <td>
+                    <div class="cell-primary">{{ order.product_ref || 'Not recorded' }}</div>
+                    <div class="cell-secondary mono">IMSI/SUPI: {{ characteristic(order, 'imsi') }}</div>
+                  </td>
+                  <td>
+                    <span class="status-pill" [attr.data-tone]="statusTone(order.status)">{{ order.status }}</span>
+                  </td>
+                  <td>
+                    <div class="cell-primary">{{ order.configuration_state || 'Not recorded' }}</div>
+                    <div class="cell-secondary">{{ order.connection_verification_state || 'Not recorded' }}</div>
+                  </td>
+                  <td class="mono cell-date">
+                    <time [attr.datetime]="order.updated_at">{{ order.updated_at | date:'short' }}</time>
+                  </td>
+                  <td class="col-action">
+                    <button type="button" class="action timeline-toggle"
+                      [attr.aria-expanded]="expandedOrder() === order.order_id"
+                      [attr.aria-controls]="expandedOrder() === order.order_id ? 'timeline-' + order.order_id : null"
+                      [attr.aria-label]="(expandedOrder() === order.order_id ? 'Hide' : 'Show') + ' timeline for ' + order.partner_order_ref"
+                      (click)="toggleTimeline(order.order_id)">
+                      {{ expandedOrder() === order.order_id ? 'Close' : 'Inspect' }}
+                    </button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+
+      <div class="pagination" aria-label="Order pages">
+        <button type="button" class="action" (click)="previousPage()" [disabled]="loading() || pageNumber() === 1">Previous</button>
+        <span class="mono">Page {{ pageNumber() }}</span>
+        <button type="button" class="action" (click)="nextPage()" [disabled]="loading() || !nextCursor()">Next</button>
+      </div>
+      <p class="footnote">Activation is simulated. Configuration does not establish connectivity; traces are retained for seven days.</p>
+    </section>
+
+    @if (selectedOrder(); as order) {
+      <div class="drawer-backdrop" (click)="closeDrawer()"></div>
+      <aside class="drawer-panel" [class.drawer-wide]="drawerTab() === 'traces'" [id]="'timeline-' + order.order_id" role="dialog" aria-modal="true" [attr.aria-label]="'Order details for ' + order.partner_order_ref">
+        <div class="drawer-header">
+          <div>
+            <div class="eyebrow">TMF641 ORDER DETAIL</div>
+            <h2 class="mono drawer-title">{{ order.partner_order_ref }}</h2>
+            <div class="drawer-meta">
+              <span class="status-pill" [attr.data-tone]="statusTone(order.status)">{{ order.status }}</span>
+              <span class="mono muted-id">{{ order.order_id }}</span>
+            </div>
+          </div>
+          <button type="button" class="action" (click)="closeDrawer()" aria-label="Close order drawer">Close</button>
+        </div>
+
+        <div class="drawer-tabs" role="tablist" aria-label="Order detail sections">
+          <button type="button" role="tab" [class.active]="drawerTab() === 'timeline'" [attr.aria-selected]="drawerTab() === 'timeline'" (click)="drawerTab.set('timeline')">Lifecycle Timeline</button>
+          <button type="button" role="tab" [class.active]="drawerTab() === 'traces'" [attr.aria-selected]="drawerTab() === 'traces'" (click)="drawerTab.set('traces')">Traces</button>
+          <button type="button" role="tab" [class.active]="drawerTab() === 'details'" [attr.aria-selected]="drawerTab() === 'details'" (click)="drawerTab.set('details')">Characteristics</button>
+          <button type="button" role="tab" [class.active]="drawerTab() === 'payload'" [attr.aria-selected]="drawerTab() === 'payload'" (click)="drawerTab.set('payload')">Raw JSON</button>
+        </div>
+
+        <div class="drawer-body timeline">
+          @if (drawerTab() === 'timeline') {
+            <div class="timeline-heading">
+              <h4>Event timeline</h4>
+              <span>Latest 500 · Oldest first</span>
+            </div>
+            @if (eventsLoading()) {
+              <div class="skeleton-list" role="status">
+                <div class="skeleton-row"></div>
+                <div class="skeleton-row"></div>
+                <div class="skeleton-row"></div>
+              </div>
+            } @else if (eventsError()) {
+              <p class="error" role="alert">{{ eventsError() }}</p>
+              <button type="button" class="action retry" (click)="retryTimeline()">Retry timeline</button>
+            } @else if (!events().length) {
+              <p class="notice">No events recorded for this order. Older orders may not have event history.</p>
+            } @else {
+              <ol class="timeline-events">
+                @for (event of events(); track event.event_id) {
+                  <li>
+                    <time class="mono" [attr.datetime]="event.occurred_at">{{ event.occurred_at | date:'mediumTime' }}</time>
+                    <div class="event-detail">
+                      <div class="event-top">
+                        <strong>{{ event.tier }}</strong>
+                        <span class="status-pill" [attr.data-tone]="event.level === 'INFO' ? 'indigo' : event.level === 'WARN' ? 'amber' : 'rose'">{{ event.level }}</span>
+                      </div>
+                      <p>{{ event.message }}</p>
+                      <small class="mono">{{ event.source_service || 'Producer not recorded' }}@if (event.source_instance) { · {{ event.source_instance }} }@if (event.broker_node) { · Node: {{ event.broker_node }} }</small>
+                    </div>
+                    @if (traceId(event); as trace) {
+                      <button type="button" class="trace-link" (click)="openTracesTab()" [attr.aria-label]="'View ' + event.tier + ' event trace'">Trace →</button>
+                    } @else {
+                      <span class="trace-unavailable">Trace not recorded</span>
+                    }
+                  </li>
+                }
+              </ol>
+            }
+          } @else if (drawerTab() === 'traces') {
+            <app-trace-viewer [orderId]="order.order_id"></app-trace-viewer>
+          } @else if (drawerTab() === 'details') {
+            <dl class="drawer-dl">
+              <div><dt>Batch ID</dt><dd class="mono">{{ order.batch_id || 'Not recorded' }}</dd></div>
+              <div><dt>Order ID</dt><dd class="mono">{{ order.order_id }}</dd></div>
+              <div><dt>Partner</dt><dd>{{ order.external_partner_id }}</dd></div>
+              <div><dt>Partner ID</dt><dd class="mono">{{ order.partner_id }}</dd></div>
+              <div><dt>Service ID</dt><dd class="mono">{{ order.service_id || 'Not recorded' }}</dd></div>
+              <div><dt>Device Reference</dt><dd class="mono">{{ order.device_ref || 'Not recorded' }}</dd></div>
+              <div><dt>Specification ID</dt><dd class="mono">{{ order.product_ref || 'Not recorded' }}</dd></div>
+              <div><dt>IMSI/SUPI</dt><dd class="mono">{{ characteristic(order, 'imsi') }}</dd></div>
+              <div><dt>MSISDN</dt><dd class="mono">{{ characteristic(order, 'msisdn') }}</dd></div>
+              <div><dt>IMSI/SUPI Type</dt><dd>{{ characteristic(order, 'imsiType') }}</dd></div>
+              <div><dt>Requested State</dt><dd>{{ characteristic(order, 'subscriberState') }}</dd></div>
+              <div><dt>Data Mode</dt><dd>{{ characteristic(order, 'dataMode') }}</dd></div>
+              <div><dt>APN</dt><dd class="mono">{{ characteristic(order, 'apnName') }}</dd></div>
+              <div><dt>Regions</dt><dd>{{ characteristic(order, 'allowedRegions') }}</dd></div>
+              <div><dt>QoS / Priority</dt><dd>{{ characteristic(order, 'qosTier') }} / {{ order.ntn_payload?.priority || 'Not recorded' }}</dd></div>
+              <div><dt>Roaming Routes</dt><dd>{{ characteristic(order, 'roamingRoutes') === 'Not recorded' && characteristic(order, 'imsiType') === 'OSS_LOCAL' ? 'Not applicable' : characteristic(order, 'roamingRoutes') }}</dd></div>
+              <div><dt>Configuration</dt><dd>{{ order.configuration_state || 'Not recorded' }}</dd></div>
+              <div><dt>Connectivity</dt><dd>{{ order.connection_verification_state || 'Not recorded' }}</dd></div>
+              <div><dt>Created</dt><dd class="mono">{{ order.created_at | date:'medium' }}</dd></div>
+              <div><dt>Updated</dt><dd class="mono">{{ order.updated_at | date:'medium' }}</dd></div>
+            </dl>
+          } @else {
+            <p class="field-help" style="margin-bottom: 8px;">TMF641 serviceOrder payload recorded for this order:</p>
+            <pre><code>{{ formatPayload(order) }}</code></pre>
+          }
+        </div>
+      </aside>
+    }
+  </main>
+</div>

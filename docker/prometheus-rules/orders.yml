@@ -1,0 +1,22 @@
+groups:
+  - name: order-workflow-slos
+    rules:
+      - alert: OrderSuccessRateSLOBreach
+        expr: |
+          sum(rate(oss_order_results_total{outcome="completed"}[5m]))
+          / sum(rate(oss_order_results_total[5m])) < 0.99
+          and sum(increase(oss_order_results_total[5m])) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Order success rate is below 99%"
+      - alert: ActivationLatencySLOBreach
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(oss_activation_request_duration_seconds_bucket[5m]))) > 2
+          and sum(increase(oss_activation_request_duration_seconds_count[5m])) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Activation p95 latency exceeds two seconds"

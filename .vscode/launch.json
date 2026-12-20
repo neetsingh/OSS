@@ -1,0 +1,156 @@
+{
+  "version": "0.2.0",
+  "compounds": [
+    {
+      "name": "Docker: Debug ALL Backend Services",
+      "configurations": [
+        "Docker: Attach Backend API (:5678)",
+        "Docker: Attach Order Relay (:5681)",
+        "Docker: Attach Order Orchestrator (:5682)",
+        "Docker: Attach Activation Stub (:5683)",
+        "Docker: Attach Inventory API (:5679)",
+        "Docker: Attach Reconciliation (:5680)",
+        "Docker: Attach Trace Collector (:5684)"
+      ],
+      "stopAll": false
+    }
+  ],
+  "configurations": [
+    {
+      "name": "Docker: Attach Backend API (:5678)",
+      "type": "debugpy",
+      "request": "attach",
+      "connect": { "host": "127.0.0.1", "port": 5678 },
+      "pathMappings": [{ "localRoot": "${workspaceFolder}/backend", "remoteRoot": "/app/backend" }],
+      "justMyCode": true
+    },
+    {
+      "name": "Docker: Attach Inventory API (:5679)",
+      "type": "debugpy",
+      "request": "attach",
+      "connect": { "host": "127.0.0.1", "port": 5679 },
+      "pathMappings": [{ "localRoot": "${workspaceFolder}/backend", "remoteRoot": "/app/backend" }],
+      "justMyCode": true
+    },
+    {
+      "name": "Docker: Attach Reconciliation (:5680)",
+      "type": "debugpy",
+      "request": "attach",
+      "connect": { "host": "127.0.0.1", "port": 5680 },
+      "pathMappings": [{ "localRoot": "${workspaceFolder}/backend", "remoteRoot": "/app/backend" }],
+      "justMyCode": true
+    },
+    {
+      "name": "Docker: Attach Order Relay (:5681)",
+      "type": "debugpy",
+      "request": "attach",
+      "connect": { "host": "127.0.0.1", "port": 5681 },
+      "pathMappings": [{ "localRoot": "${workspaceFolder}/backend", "remoteRoot": "/app/backend" }],
+      "justMyCode": true
+    },
+    {
+      "name": "Docker: Attach Order Orchestrator (:5682)",
+      "type": "debugpy",
+      "request": "attach",
+      "connect": { "host": "127.0.0.1", "port": 5682 },
+      "pathMappings": [{ "localRoot": "${workspaceFolder}/backend", "remoteRoot": "/app/backend" }],
+      "justMyCode": true
+    },
+    {
+      "name": "Docker: Attach Activation Stub (:5683)",
+      "type": "debugpy",
+      "request": "attach",
+      "connect": { "host": "127.0.0.1", "port": 5683 },
+      "pathMappings": [{ "localRoot": "${workspaceFolder}/backend", "remoteRoot": "/app/backend" }],
+      "justMyCode": true
+    },
+    {
+      "name": "Docker: Attach Trace Collector (:5684)",
+      "type": "debugpy",
+      "request": "attach",
+      "connect": { "host": "127.0.0.1", "port": 5684 },
+      "pathMappings": [{ "localRoot": "${workspaceFolder}/backend", "remoteRoot": "/app/backend" }],
+      "justMyCode": true
+    },
+    {
+      "name": "Local: Backend API (uvicorn :8000)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      "args": ["backend.main:app", "--host", "127.0.0.1", "--port", "8000", "--reload"],
+      "envFile": "${workspaceFolder}/.env",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}",
+        "OSS_DB_HOST": "127.0.0.1",
+        "OSS_DB_PORT": "5432",
+        "OSS_DB_NAME": "oss",
+        "OSS_DB_USER": "postgres",
+        "OSS_DB_PASSWORD": "postgres",
+        "KAFKA_BOOTSTRAP_SERVERS": "127.0.0.1:9092",
+        "PG_HOST": "127.0.0.1",
+        "PG_PORT": "5432",
+        "PG_DATABASE": "oss",
+        "PG_USER": "postgres",
+        "PG_PASS": "postgres"
+      },
+      "jinja": false,
+      "justMyCode": true
+    },
+    {
+      "name": "Local: Inventory API (uvicorn :8003)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      "args": ["backend.inventory.api:app", "--host", "127.0.0.1", "--port", "8003", "--reload"],
+      "envFile": "${workspaceFolder}/.env",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}",
+        "OSS_DB_HOST": "127.0.0.1",
+        "OSS_DB_PORT": "5432",
+        "OSS_DB_NAME": "oss",
+        "OSS_DB_USER": "postgres",
+        "OSS_DB_PASSWORD": "postgres",
+        "PG_HOST": "127.0.0.1",
+        "PG_PORT": "5432",
+        "PG_DATABASE": "oss",
+        "PG_USER": "postgres",
+        "PG_PASS": "postgres"
+      },
+      "justMyCode": true
+    },
+    {
+      "name": "Local: Reconciliation (uvicorn :8004)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      "args": ["backend.inventory.reconciliation:app", "--host", "127.0.0.1", "--port", "8004", "--reload"],
+      "envFile": "${workspaceFolder}/.env",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}",
+        "INVENTORY_URL": "http://127.0.0.1:8003",
+        "ACTIVATION_STUB_URL": "http://127.0.0.1:8001",
+        "OSS_DB_HOST": "127.0.0.1",
+        "OSS_DB_PORT": "5432",
+        "OSS_DB_NAME": "oss",
+        "OSS_DB_USER": "postgres",
+        "OSS_DB_PASSWORD": "postgres",
+        "PG_HOST": "127.0.0.1",
+        "PG_PORT": "5432",
+        "PG_DATABASE": "oss",
+        "PG_USER": "postgres",
+        "PG_PASS": "postgres"
+      },
+      "justMyCode": true
+    },
+    {
+      "name": "Pytest: Current File",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "args": ["${file}", "-v"],
+      "cwd": "${workspaceFolder}",
+      "env": { "PYTHONPATH": "${workspaceFolder}" },
+      "justMyCode": true
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    cluster: 'oss'
+    environment: 'development'
+
+rule_files:
+  - '/etc/prometheus/rules/*.yml'
+
+scrape_configs:
+  # Backend API metrics (order submissions)
+  - job_name: 'backend'
+    static_configs:
+      - targets: ['backend:8000']
+    metrics_path: '/metrics'
+    scrape_interval: 10s
+
+  # Order orchestrator & activation call metrics
+  - job_name: 'order-orchestrator'
+    static_configs:
+      - targets: ['order-orchestrator:8002']
+    scrape_interval: 10s
+
+  # Reconciliation drift metrics
+  - job_name: 'inventory-reconciliation'
+    static_configs:
+      - targets: ['inventory-reconciliation:8004']
+    metrics_path: '/metrics'
+    scrape_interval: 10s

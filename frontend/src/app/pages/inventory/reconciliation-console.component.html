@@ -1,0 +1,104 @@
+<section class="console" aria-labelledby="reconciliation-title">
+  <div class="console-heading">
+    <div>
+      <p class="eyebrow">ASSURANCE / RECONCILIATION</p>
+      <h2 id="reconciliation-title">Reconciliation console</h2>
+      <p>Compare inventory with the activation simulator and review recorded findings.</p>
+    </div>
+  </div>
+
+  <div class="overview">
+    <section class="overview-card" aria-labelledby="manual-scan-title">
+      <div>
+        <h3 id="manual-scan-title">On-demand scan</h3>
+        <p>{{ runMode() === 'AUTO_FIX'
+          ? 'Compares inventory with the activation stub and automatically applies safe fixes (MARK_DRIFTED / RESTORE_ACTIVE).'
+          : 'Compares inventory with the activation stub and reports drift without modifying records.' }}</p>
+      </div>
+      <div class="run-controls">
+        <div class="mode-switch" role="group" aria-label="Reconciliation run mode">
+          <button type="button" [class.active]="runMode() === 'REPORT_ONLY'" [attr.aria-pressed]="runMode() === 'REPORT_ONLY'" (click)="runMode.set('REPORT_ONLY')" [disabled]="manualRunning()">Report only</button>
+          <button type="button" [class.active]="runMode() === 'AUTO_FIX'" [class.fix-mode]="runMode() === 'AUTO_FIX'" [attr.aria-pressed]="runMode() === 'AUTO_FIX'" (click)="runMode.set('AUTO_FIX')" [disabled]="manualRunning()">Fix mode</button>
+        </div>
+        <button type="button" class="primary" (click)="run()" [disabled]="manualRunning()">
+          {{ manualRunning() ? 'Running scan…' : (runMode() === 'AUTO_FIX' ? 'Run & fix drift' : 'Run report') }}
+        </button>
+      </div>
+    </section>
+  </div>
+  @if (manualRunning()) { <p class="notice" role="status">Scan requested. It may queue behind another run; history refreshes every 5 seconds.</p> }
+  @if (manualError()) { <p class="warning notice" role="alert">{{ manualError() }}</p> }
+  @if (report(); as latest) {
+    <section class="result" role="status" aria-labelledby="manual-result-title">
+      <h3 id="manual-result-title">Last manual result in this browser</h3>
+      <p>Run {{ latest.runId }} · {{ latest.findings.length }} finding(s).</p>
+      @if (latest.findings.length) {
+        <ul>@for (finding of latest.findings; track $index) { <li>{{ finding.driftType }} · {{ finding.deviceId }}@if (finding.reason) { · {{ finding.reason }} }</li> }</ul>
+      }
+    </section>
+  }
+
+  <section class="history" aria-labelledby="history-title">
+    <div class="history-heading">
+      <div><h3 id="history-title">Current and recent runs</h3><p>Drift batches &amp; fixes · Newest first · Refreshes every 5 seconds</p></div>
+      <div class="history-actions">
+        <div class="export-bar" role="group" aria-label="Export reconciliation report to Excel">
+          <label class="export-field">
+            <span>From</span>
+            <input type="datetime-local" [value]="exportStart()" (input)="exportStart.set($any($event.target).value)" [disabled]="exportingRange()" />
+          </label>
+          <label class="export-field">
+            <span>To</span>
+            <input type="datetime-local" [value]="exportEnd()" (input)="exportEnd.set($any($event.target).value)" [disabled]="exportingRange()" />
+          </label>
+          <button type="button" class="primary" (click)="exportRange()" [disabled]="exportingRange()">
+            {{ exportingRange() ? 'Exporting…' : 'Export report (.xlsx)' }}
+          </button>
+        </div>
+        <button type="button" (click)="loadHistory()" [disabled]="historyLoading()">Refresh history</button>
+      </div>
+    </div>
+    <p class="history-note">New device evidence is retained for seven days; older runs may only have summaries. A run left queued or running after a service interruption may require investigation.</p>
+    @if (historyError()) { <p class="warning" role="alert">{{ historyError() }}</p> }
+    @if (exportError()) { <p class="warning" role="alert">{{ exportError() }}</p> }
+    @if (!history().length && !historyError()) {
+      <p class="notice" role="status">{{ historyLoading() ? 'Loading history…' : 'No drift fixes recorded yet.' }}</p>
+    } @else if (history().length) {
+      <div class="history-table" tabindex="0" role="region" aria-label="Reconciliation history table">
+        <table>
+          <thead><tr><th scope="col">Requested / run</th><th scope="col">Status / mode</th><th scope="col">Findings and outcome</th><th scope="col">Batch export</th></tr></thead>
+          <tbody>
+            @for (run of history(); track run.run_id) {
+              <tr>
+                <th scope="row"><time>{{ run.requested_at | date:'medium' }}</time><p class="run-id">{{ run.run_id }}</p></th>
+                <td><strong class="status">{{ run.status.toUpperCase() }}</strong><p>{{ run.source }} · {{ run.mode }}</p>@if (run.started_at) { <p>Started {{ run.started_at | date:'mediumTime' }}</p> }@if (run.finished_at) { <p>Finished {{ run.finished_at | date:'mediumTime' }}</p> }</td>
+                <td>
+                  @if (run.device_count != null) {
+                    <p><strong>{{ run.device_count }} device(s) checked</strong>@if ((run.counts?.['MISSING_IN_STUB'] ?? 0) + (run.counts?.['MISSING_IN_INVENTORY'] ?? 0) + (run.counts?.['STATE_MISMATCH'] ?? 0) === 0) { <span class="status-pill" data-tone="emerald" style="margin-left: 6px;">In sync</span> }</p>
+                  }
+                  @if (run.counts; as counts) {
+                    <p><strong>Initial findings</strong><br>missing stub {{ counts['MISSING_IN_STUB'] ?? 0 }} · missing inventory {{ counts['MISSING_IN_INVENTORY'] ?? 0 }} · mismatch {{ counts['STATE_MISMATCH'] ?? 0 }}</p>
+                  }
+                  @if (run.remaining_counts; as remaining) {
+                    <p><strong>After {{ run.fix_count }} resolution result(s)</strong><br>missing stub {{ remaining['MISSING_IN_STUB'] ?? 0 }} · missing inventory {{ remaining['MISSING_IN_INVENTORY'] ?? 0 }} · mismatch {{ remaining['STATE_MISMATCH'] ?? 0 }}</p>
+                  }
+                  @if (run.error) { <p class="warning">Failed: {{ run.error }}. Check service logs for details.</p> }
+                </td>
+                <td>
+                  <button type="button" (click)="exportRun(run.run_id)" [disabled]="!!exporting() || run.status === 'queued' || run.status === 'running'">
+                    {{ exporting() === run.run_id ? 'Preparing…' : 'Export batch (.xlsx)' }}
+                  </button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+    <nav class="pagination" aria-label="Reconciliation history pages">
+      <button type="button" (click)="newer()" [disabled]="historyLoading() || !previousCursors().length">Newer</button>
+      <span>Page {{ previousCursors().length + 1 }}</span>
+      <button type="button" (click)="older()" [disabled]="historyLoading() || !nextCursor()">Older</button>
+    </nav>
+  </section>
+</section>

@@ -1,0 +1,435 @@
+name: oss
+
+x-oss-logging: &oss-logging
+  driver: fluentd
+  options:
+    fluentd-address: "127.0.0.1:24224"
+    fluentd-async: "true"
+    tag: "{{.Name}}.log"
+
+services:
+  log-collector:
+    image: fluent/fluent-bit:5.1
+    container_name: oss-log-collector
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:24224:24224"
+    volumes:
+      - ./docker/fluent-bit.conf:/fluent-bit/etc/fluent-bit.conf:ro
+      - ./logs:/logs
+    logging: *oss-logging
+    networks:
+      - oss-network
+
+  # PostgreSQL Database (accessible locally on port 5432)
+  postgres:
+    logging: *oss-logging
+    image: postgres:16-alpine
+    container_name: oss-database
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-oss}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    ports:
+      - "127.0.0.1:5432:5432"  # Only accessible from localhost
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d oss"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - oss-network
+
+  db-migrate:
+    logging: *oss-logging
+    image: postgres:16-alpine
+    environment:
+      PGPASSWORD: postgres
+    volumes:
+      - ./artifacts/schema/001-oss-schema.sql:/migrations/001-oss-schema.sql:ro
+      - ./artifacts/schema/002-oss-seed-data.sql:/migrations/002-oss-seed-data.sql:ro
+    command:
+      - sh
+      - -ec
+      - |
+        psql -h postgres -U postgres -d oss -v ON_ERROR_STOP=1 -f /migrations/001-oss-schema.sql
+        psql -h postgres -U postgres -d oss -v ON_ERROR_STOP=1 -f /migrations/002-oss-seed-data.sql
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - oss-network
+
+  # Apache Kafka Message Broker (KRaft mode, no ZooKeeper)
+  kafka:
+    logging: *oss-logging
+    image: apache/kafka:3.9.0
+    container_name: oss-messaging
+    hostname: ${KAFKA_HOSTNAME:-kafka}
+    environment:
+      CLUSTER_ID: ${KAFKA_CLUSTER_ID:-5L6g3nShT-eMCtK--X86sw}
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,PLAINTEXT_HOST://:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    ports:
+      - "9092:29092"     # Kafka host listener (containers use kafka:9092)
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    networks:
+      - oss-network
+
+  kafka-init:
+    logging: *oss-logging
+    image: apache/kafka:3.9.0
+    container_name: oss-kafka-init
+    depends_on:
+      kafka:
+        condition: service_healthy
+    command:
+      - sh
+      - -ec
+      - |
+        for topic in orders.submissions.v1 orders.events orders.dlq.v1 orders telemetry incidents telemetry.events; do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
+            --topic "$$topic" --partitions 3 --replication-factor 1
+        done
+    networks:
+      - oss-network
+
+  kafka-ui:
+    logging: *oss-logging
+    image: provectuslabs/kafka-ui:latest
+    container_name: oss-kafka-ui
+    restart: unless-stopped
+    environment:
+      KAFKA_CLUSTERS_0_NAME: oss-local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+    ports:
+      - "127.0.0.1:${KAFKA_UI_PORT:-8085}:8080"
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks:
+      - oss-network
+
+  prometheus:
+    logging: *oss-logging
+    image: prom/prometheus:latest
+    container_name: oss-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./docker/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./docker/prometheus-rules:/etc/prometheus/rules:ro
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=90d'
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    networks:
+      - oss-network
+    depends_on:
+      - backend
+
+  # Internal OTLP receiver and durable trace store
+  trace-collector:
+    logging: *oss-logging
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.workers
+    environment:
+      OSS_DB_HOST: postgres
+      OSS_DB_PORT: 5432
+      OSS_DB_NAME: oss
+      OSS_DB_USER: postgres
+      OSS_DB_PASSWORD: postgres
+    volumes:
+      - ./backend:/app/backend
+    command: ["python3", "-m", "uvicorn", "backend.core.trace_collector:app", "--host", "0.0.0.0", "--port", "4318"]
+    depends_on:
+      db-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python3", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:4318/health', timeout=2).read()"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    networks:
+      - oss-network
+
+  # Grafana for Dashboards
+  grafana:
+    logging: *oss-logging
+    image: grafana/grafana:latest
+    container_name: oss-grafana
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_INSTALL_PLUGINS: 'grafana-piechart-panel'
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./docker/grafana/provisioning:/etc/grafana/provisioning:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    networks:
+      - oss-network
+    depends_on:
+      - prometheus
+
+  frontend:
+    logging: *oss-logging
+    build:
+      context: ./frontend
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-4200}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - oss-network
+
+  # Backend API (connects to PostgreSQL container)
+  backend:
+    logging: *oss-logging
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.backend
+    container_name: oss-backend
+    environment:
+      # Database (via Docker container)
+      OSS_DB_HOST: postgres
+      OSS_DB_PORT: 5432
+      OSS_DB_NAME: oss
+      OSS_DB_USER: postgres
+      OSS_DB_PASSWORD: postgres
+      
+      # Messaging (Apache Kafka)
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+
+      # Observability
+      OTEL_SERVICE_NAME: oss-api
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://trace-collector:4318/v1/traces
+
+      # Browser access for the local Compose frontend; override for other origins.
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS-http://localhost:${FRONTEND_PORT:-4200},http://127.0.0.1:${FRONTEND_PORT:-4200}}
+      OSS_JWT_SECRET_FILE: /run/secrets/oss_jwt_signing_key
+    
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./backend:/app/backend
+      - ./.local-secrets/jwt-signing-key:/run/secrets/oss_jwt_signing_key:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      db-migrate:
+        condition: service_completed_successfully
+    networks:
+      - oss-network
+    command: >
+      python3 -m uvicorn backend.main:app
+      --host 0.0.0.0
+      --port 8000
+      --reload
+    healthcheck:
+      test: ["CMD", "python3", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health/ready', timeout=2).read()"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  activation_stub:
+    logging: *oss-logging
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.workers
+    environment: &order-workflow-env
+      OSS_DB_HOST: postgres
+      OSS_DB_PORT: 5432
+      OSS_DB_NAME: oss
+      OSS_DB_USER: postgres
+      OSS_DB_PASSWORD: postgres
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      ACTIVATION_STUB_URL: http://activation_stub:8001
+      FAILURE_RATE: "${FAILURE_RATE:-0.10}"
+      ENABLE_DRIFT_INJECTION: "${ENABLE_DRIFT_INJECTION:-false}"
+      OTEL_SERVICE_NAME: activation_stub
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://trace-collector:4318/v1/traces
+    volumes:
+      - ./backend:/app/backend
+    command: ["python3", "-m", "uvicorn", "backend.orders.activation_stub:app", "--host", "0.0.0.0", "--port", "8001"]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8001/health', timeout=2).read()"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    depends_on:
+      db-migrate:
+        condition: service_completed_successfully
+    networks:
+      oss-network:
+        aliases:
+          - activation-simulator
+
+  inventory-api:
+    logging: *oss-logging
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.workers
+    environment:
+      <<: *order-workflow-env
+      OTEL_SERVICE_NAME: oss-inventory
+      OSS_JWT_SECRET_FILE: /run/secrets/oss_jwt_signing_key
+    volumes:
+      - ./backend:/app/backend
+      - ./.local-secrets/jwt-signing-key:/run/secrets/oss_jwt_signing_key:ro
+    command: ["python3", "-m", "uvicorn", "backend.inventory.api:app", "--host", "0.0.0.0", "--port", "8003"]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8003/health', timeout=2).read()"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    depends_on:
+      db-migrate:
+        condition: service_completed_successfully
+    networks:
+      - oss-network
+
+  order-orchestrator:
+    logging: *oss-logging
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.workers
+    environment:
+      <<: *order-workflow-env
+      OTEL_SERVICE_NAME: oss-order-orchestrator
+      INVENTORY_URL: http://inventory-api:8003
+      ACTIVATION_TIMEOUT_SECONDS: "${ACTIVATION_TIMEOUT_SECONDS:-2}"
+      ACTIVATION_RETRY_ENABLED: "${ACTIVATION_RETRY_ENABLED:-true}"
+      ACTIVATION_MAX_ATTEMPTS: "${ACTIVATION_MAX_ATTEMPTS:-3}"
+    volumes:
+      - ./backend:/app/backend
+    command: ["python3", "-m", "backend.orders.orchestrator"]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8002/metrics', timeout=3).read()"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    depends_on:
+      kafka:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      activation_stub:
+        condition: service_healthy
+      inventory-api:
+        condition: service_healthy
+    restart: on-failure
+    networks:
+      - oss-network
+
+  order-relay:
+    logging: *oss-logging
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.workers
+    environment:
+      <<: *order-workflow-env
+      OTEL_SERVICE_NAME: oss-order-relay
+    volumes:
+      - ./backend:/app/backend
+    command: ["python3", "-m", "backend.orders.relay"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      db-migrate:
+        condition: service_completed_successfully
+      order-orchestrator:
+        condition: service_started
+    restart: on-failure
+    networks:
+      - oss-network
+
+  inventory-reconciliation:
+    logging: *oss-logging
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.workers
+    environment:
+      <<: *order-workflow-env
+      OTEL_SERVICE_NAME: oss-inventory-reconcillation
+      INVENTORY_URL: http://inventory-api:8003
+      RECONCILIATION_MODE: "${RECONCILIATION_MODE:-AUTO_FIX}"
+      RECONCILIATION_INTERVAL_SECONDS: "${RECONCILIATION_INTERVAL_SECONDS:-60}"
+      RECONCILIATION_SCHEDULE_ENABLED: "${RECONCILIATION_SCHEDULE_ENABLED:-true}"
+    volumes:
+      - ./backend:/app/backend
+    command: ["python3", "-m", "uvicorn", "backend.inventory.reconciliation:app", "--host", "0.0.0.0", "--port", "8004"]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8004/health', timeout=2).read()"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    depends_on:
+      db-migrate:
+        condition: service_completed_successfully
+      inventory-api:
+        condition: service_healthy
+      activation_stub:
+        condition: service_healthy
+    restart: on-failure
+    networks:
+      - oss-network
+
+networks:
+  oss-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+    name: oss_current_postgres_data
+  kafka_data:
+    name: oss_current_kafka_data
+  prometheus_data:
+    name: oss_current_prometheus_data
+  grafana_data:
+    name: oss_current_grafana_data
