@@ -384,9 +384,14 @@ export class OrdersPageComponent implements OnInit, OnDestroy {
     this.bulkError.set('');
     const partnerId = this.orderForm.controls.partnerId.value || undefined;
     this.orderService.downloadSampleOrders(count, partnerId).pipe(takeUntil(this.destroy$)).subscribe({
-      next: blob => {
+      next: response => {
         this.sampleGenerating.set(false);
-        this.triggerDownload(blob, `activation-orders-sample-${count}.xlsx`);
+        const blob = response.body;
+        if (!blob) return;
+        const disposition = response.headers.get('Content-Disposition') ?? '';
+        const match = /filename="?([^";]+)"?/i.exec(disposition);
+        const filename = match?.[1] ?? `activation-orders-sample-${count}.xlsx`;
+        this.triggerDownload(blob, filename);
       },
       error: error => {
         this.sampleGenerating.set(false);

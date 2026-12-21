@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpResponse } from '@angular/common/http';
 import { Observable, map } from 'rxjs';
 import { v4 as uuidv4 } from 'uuid';
 import { ActivationMetadataValue, BulkActivationResult, InventoryFilters, NtnActivationInput, OrderCursor, OrderEvent, OrderPage, Partner, ReconciliationConfig, ReconciliationCursor, ReconciliationHistoryPage, ReconciliationReport, ServiceOrder, ServiceInstance, TmfNtnOrder, TmfService, TraceCollectionConfig, TraceRecord } from '../models';
@@ -58,12 +58,12 @@ export class OrderService {
     return this.http.get(`${this.apiUrl}/activation-orders/bulk/template`, { responseType: 'blob' });
   }
 
-  downloadSampleOrders(count: number, partnerId?: string): Observable<Blob> {
+  downloadSampleOrders(count: number, partnerId?: string): Observable<HttpResponse<Blob>> {
     const params: Record<string, string> = { count: String(count) };
     if (partnerId?.trim()) {
       params['partner_id'] = partnerId.trim();
     }
-    return this.http.get(`${this.apiUrl}/activation-orders/bulk/sample`, { params, responseType: 'blob' });
+    return this.http.get(`${this.apiUrl}/activation-orders/bulk/sample`, { params, responseType: 'blob', observe: 'response' });
   }
 
   importActivationOrders(file: File): Observable<BulkActivationResult> {

@@ -126,7 +126,7 @@ Works **out of the box** with the default `SIMULATE_DRIFT_ON_TIMEOUT=true`:
 | `GET /service-orders` · `/service-orders/{id}/events` · `/service-orders/export` | Cursor history, timeline events, formula-safe CSV |
 | `GET /activation-orders/bulk/template` · `POST .../import` | Bulk `.xlsx` import (up to 500 rows, shared `MB...` batch ID) |
 | `GET /tmf-api/serviceInventory/v4/service` · `GET /services` | TMF638 inventory filtered by device, partner, and state |
-| `GET /reconciliation/history` · `POST /reconciliation/run` | Drift run history, `AUTO_FIX`/`REPORT_ONLY`, 7-sheet `.xlsx` export |
+| `GET /reconciliation/history` · `POST /reconciliation/run` | Drift run history, `AUTO_FIX`/`REPORT_ONLY`, single-sheet `.xlsx` export |
 | `GET /tracing/traces/{trace_id}` · `/tracing/orders/{order_id}` | Persisted OpenTelemetry trace lookup (7-day TTL) |
 
 **MNO Roaming Routes (dual-mode 4G + 5G supported):**

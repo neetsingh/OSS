@@ -111,7 +111,10 @@ class BulkOrdersTest(unittest.TestCase):
         response = self.client.get(f"/activation-orders/bulk/sample?count=5&partner_id={self.partner}")
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.headers["content-type"], CONTENT_TYPE)
-        self.assertIn("activation-orders-sample-5.xlsx", response.headers["content-disposition"])
+        self.assertRegex(
+            response.headers["content-disposition"],
+            r'filename="MB\d{12}_\d{4}_activation-orders-sample-5\.xlsx"',
+        )
         workbook = load_workbook(BytesIO(response.content))
         sheet = workbook["Orders"]
         self.assertEqual(tuple(cell.value for cell in sheet[1]), HEADERS)

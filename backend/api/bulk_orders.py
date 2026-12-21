@@ -116,6 +116,8 @@ def download_bulk_order_sample(
     ctx: AuthContext = Depends(require_permission("bulk:template")),
 ):
     resolved_partner = _resolve_sample_partner_id(partner_id, ctx)
+    with connect() as conn:
+        batch_id = generate_batch_id("MB", conn)
     workbook = _build_template_workbook()
     sheet = workbook["Orders"]
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
@@ -144,7 +146,7 @@ def download_bulk_order_sample(
         for col, value in enumerate(row_values, start=1):
             cell = sheet.cell(row=index + 1, column=col, value=value)
             cell.number_format = "@"
-    return _workbook_response(workbook, f"activation-orders-sample-{count}.xlsx")
+    return _workbook_response(workbook, f"{batch_id}_activation-orders-sample-{count}.xlsx")
 
 
 def _read_workbook(data: bytes):
