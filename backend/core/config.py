@@ -16,7 +16,7 @@ def load_oss_config() -> dict[str, object]:
     """Read the OSS subsystem settings with their defaults."""
     return {
         "db_host": os.getenv("OSS_DB_HOST", "localhost"),
-        "db_port": int(os.getenv("OSS_DB_PORT", "5432")),
+        "db_port": int(os.getenv("OSS_DB_PORT", "5436")),
         "db_name": os.getenv("OSS_DB_NAME", "oss"),
         "db_user": os.getenv("OSS_DB_USER", "postgres"),
         "db_password": os.getenv("OSS_DB_PASSWORD", "postgres"),

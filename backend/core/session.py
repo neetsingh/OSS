@@ -41,7 +41,7 @@ def api_session():
     url = URL.create(
         "postgresql+psycopg",
         host=host,
-        port=int(port or 5432),
+        port=int(port or 5436),
         username=os.environ.get("OSS_DB_USER"),
         password=os.environ.get("OSS_DB_PASSWORD"),
         database=os.environ.get("OSS_DB_NAME", "oss"),
@@ -54,7 +54,7 @@ def workflow_session():
     url = URL.create(
         "postgresql+psycopg",
         host=os.environ["OSS_DB_HOST"],
-        port=int(os.environ.get("OSS_DB_PORT", "5432")),
+        port=int(os.environ.get("OSS_DB_PORT", "5436")),
         username=os.environ["OSS_DB_USER"],
         password=os.environ["OSS_DB_PASSWORD"],
         database=os.environ.get("OSS_DB_NAME", "oss"),

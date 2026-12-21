@@ -21,21 +21,22 @@ services:
     networks:
       - oss-network
 
-  # PostgreSQL Database (accessible locally on port 5432)
+  # PostgreSQL Database (accessible locally on port 5436)
   postgres:
     logging: *oss-logging
     image: postgres:16-alpine
     container_name: oss-database
+    command: ["postgres", "-p", "5436"]
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-oss}
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
     ports:
-      - "127.0.0.1:5432:5432"  # Only accessible from localhost
+      - "127.0.0.1:5436:5436"  # Only accessible from localhost
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d oss"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d oss -p 5436"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -54,8 +55,8 @@ services:
       - sh
       - -ec
       - |
-        psql -h postgres -U postgres -d oss -v ON_ERROR_STOP=1 -f /migrations/001-oss-schema.sql
-        psql -h postgres -U postgres -d oss -v ON_ERROR_STOP=1 -f /migrations/002-oss-seed-data.sql
+        psql -h postgres -p 5436 -U postgres -d oss -v ON_ERROR_STOP=1 -f /migrations/001-oss-schema.sql
+        psql -h postgres -p 5436 -U postgres -d oss -v ON_ERROR_STOP=1 -f /migrations/002-oss-seed-data.sql
     depends_on:
       postgres:
         condition: service_healthy
@@ -163,7 +164,7 @@ services:
       dockerfile: docker/Dockerfile.workers
     environment:
       OSS_DB_HOST: postgres
-      OSS_DB_PORT: 5432
+      OSS_DB_PORT: 5436
       OSS_DB_NAME: oss
       OSS_DB_USER: postgres
       OSS_DB_PASSWORD: postgres
@@ -232,7 +233,7 @@ services:
     environment:
       # Database (via Docker container)
       OSS_DB_HOST: postgres
-      OSS_DB_PORT: 5432
+      OSS_DB_PORT: 5436
       OSS_DB_NAME: oss
       OSS_DB_USER: postgres
       OSS_DB_PASSWORD: postgres
@@ -282,7 +283,7 @@ services:
       dockerfile: docker/Dockerfile.workers
     environment: &order-workflow-env
       OSS_DB_HOST: postgres
-      OSS_DB_PORT: 5432
+      OSS_DB_PORT: 5436
       OSS_DB_NAME: oss
       OSS_DB_USER: postgres
       OSS_DB_PASSWORD: postgres

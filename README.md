@@ -34,7 +34,7 @@ flowchart LR
 | **Simulator** | `activation_stub` (`backend.orders.activation_stub:app`) | `8001` | Idempotent NTN activation simulator with configurable failure rate (`FAILURE_RATE`, default `0.10`) and optional drift injection |
 | **Inventory** | `inventory-api` (`backend.inventory.api:app`) | `8003` | Records confirmed activations (`ACTIVE` / `PARKED`) and applies reconciliation fixes (`MARK_DRIFTED` / `RESTORE_ACTIVE`) |
 | **Reconciliation** | `inventory-reconciliation` (`backend.inventory.reconciliation:app`) | `8004` | Scans inventory vs. activation stub (`AUTO_FIX` or `REPORT_ONLY`), detects all 10 NTN drift cases, stores deduplicated SHA-256 snapshots |
-| **Data & Broker** | `postgres` (16) + `db-migrate`, `kafka` (3.9 KRaft) + `kafka-init` + `kafka-ui` | `5432`, `9092`, `8085` | Schema `oss` (`001-oss-schema.sql`, `002-oss-seed-data.sql`; 24 tables), Kafka topics (`orders.submissions.v1`, `orders.events`, `orders.dlq.v1`) |
+| **Data & Broker** | `postgres` (16) + `db-migrate`, `kafka` (3.9 KRaft) + `kafka-init` + `kafka-ui` | `5436`, `9092`, `8085` | Schema `oss` (`001-oss-schema.sql`, `002-oss-seed-data.sql`; 24 tables), Kafka topics (`orders.submissions.v1`, `orders.events`, `orders.dlq.v1`) |
 | **Observability** | `trace-collector`, `prometheus`, `grafana`, `log-collector` | `4318`, `9090`, `3000`, `24224` | OTLP span storage (7d retention), Prometheus scraping, SLO alert rules, Grafana dashboards, Fluent Bit JSON logs |
 
 ---
@@ -177,7 +177,7 @@ FAILURE_RATE=0.25 RECONCILIATION_MODE=REPORT_ONLY docker compose up -d
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `OSS_DB_HOST` / `OSS_DB_PORT` / `OSS_DB_NAME` / `OSS_DB_USER` / `OSS_DB_PASSWORD` | `localhost` / `5432` / `oss` / `postgres` / `postgres` | Shared PostgreSQL connection settings for API and workers |
+| `OSS_DB_HOST` / `OSS_DB_PORT` / `OSS_DB_NAME` / `OSS_DB_USER` / `OSS_DB_PASSWORD` | `localhost` / `5436` / `oss` / `postgres` / `postgres` | Shared PostgreSQL connection settings for API and workers |
 | `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` (`kafka:9092` in Compose) | Apache Kafka bootstrap servers |
 | `ACTIVATION_STUB_URL` | `http://127.0.0.1:8001` (`http://activation_stub:8001` in Compose) | Activation stub base URL |
 | `INVENTORY_URL` | *(optional; direct DB fallback if unset)* | Inventory API base URL (`http://inventory-api:8003` in Compose) |

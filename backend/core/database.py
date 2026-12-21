@@ -31,7 +31,7 @@ class DatabaseManager:
     def __init__(
         self,
         host: str = "localhost",
-        port: int = 5432,
+        port: int = 5436,
         database: str = "oss",
         user: str = "postgres",
         password: str = "postgres"
@@ -352,7 +352,7 @@ def initialize_database(
     
     Args:
         host: PostgreSQL hostname (defaults to env var OSS_DB_HOST or 'localhost')
-        port: PostgreSQL port (defaults to env var OSS_DB_PORT or 5432)
+        port: PostgreSQL port (defaults to env var OSS_DB_PORT or 5436)
         database: Database name (defaults to env var OSS_DB_NAME or 'oss')
         user: Database user (defaults to env var OSS_DB_USER or 'postgres')
         password: Database password (defaults to env var OSS_DB_PASSWORD or 'postgres')
@@ -364,7 +364,7 @@ def initialize_database(
     if host is None:
         host = os.environ.get('OSS_DB_HOST', 'localhost')
     if port is None:
-        port = int(os.environ.get('OSS_DB_PORT', 5432))
+        port = int(os.environ.get('OSS_DB_PORT', 5436))
     if database is None:
         database = os.environ.get('OSS_DB_NAME', 'oss')
     if user is None:

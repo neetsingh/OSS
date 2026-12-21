@@ -9,7 +9,7 @@ from backend.orders import activation_stub as simulator, orchestrator, relay
 
 def test_workflow_connections_use_oss_db_settings(monkeypatch):
     for name, value in {
-        "OSS_DB_HOST": "db", "OSS_DB_PORT": "5432", "OSS_DB_USER": "user", "OSS_DB_PASSWORD": "password",
+        "OSS_DB_HOST": "db", "OSS_DB_PORT": "5436", "OSS_DB_USER": "user", "OSS_DB_PASSWORD": "password",
     }.items():
         monkeypatch.setenv(name, value)
     monkeypatch.delenv("OSS_DB_NAME", raising=False)
@@ -23,7 +23,7 @@ def test_workflow_connections_use_oss_db_settings(monkeypatch):
     for call in connect.call_args_list:
         url = call.args[0]
         assert (url.host, url.port, url.username, url.password, url.database) == (
-            "db", 5432, "user", "password", "oss",
+            "db", 5436, "user", "password", "oss",
         )
 
 

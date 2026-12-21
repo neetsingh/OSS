@@ -20,7 +20,7 @@ def connect() -> psycopg.Connection[dict[str, Any]]:
 
     return psycopg.Connection[dict[str, Any]].connect(
         host=host,
-        port=int(port or 5432),
+        port=int(port or 5436),
         user=user,
         password=password,
         dbname=dbname,

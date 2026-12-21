@@ -69,7 +69,7 @@ class OSSSystems:
             from backend.core.database import initialize_database
             self.database = initialize_database(
                 host=config.get("db_host", "localhost"),
-                port=config.get("db_port", 5432),
+                port=config.get("db_port", 5436),
                 database=config.get("db_name", "oss"),
                 user=config.get("db_user", "postgres"),
                 password=config.get("db_password", "postgres")
