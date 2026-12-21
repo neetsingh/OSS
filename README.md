@@ -112,11 +112,18 @@ docker compose exec postgres psql -U postgres -d oss -c "\dt oss.*"
 ## How to Run
 
 ### 1. Prerequisites
+- Git
 - Docker & Docker Compose
 - Node.js & npm (for frontend dev/tests)
 - Python 3 (for local secret generation, venv, and tests)
 
-### 2. One-Command Dev Environment Setup
+### 2. Clone the Repository
+```bash
+git clone https://github.com/neetsingh/OSS.git
+cd OSS
+```
+
+### 3. One-Command Dev Environment Setup
 Generates `.env` (from `.env.example`), `.local-secrets/`, and installs frontend/backend dev dependencies idempotently:
 ```bash
 # macOS / Linux
@@ -127,7 +134,7 @@ Generates `.env` (from `.env.example`), `.local-secrets/`, and installs frontend
 .\scripts\setup-dev.ps1           # add -SkipDeps for Docker-only setup
 ```
 
-### 3. Start the Stack
+### 4. Start the Stack
 ```bash
 docker compose up --build -d
 docker compose ps
@@ -137,11 +144,11 @@ docker compose ps
 - **Kafka UI:** `http://localhost:8085` (Kafka broker on `localhost:9092` host / `kafka:9092` Docker)
 - **Prometheus:** `http://localhost:9090` · **Grafana:** `http://localhost:3000` (`admin` / `admin`)
 
-### 4. First Login & Default Seeding
+### 5. First Login & Default Seeding
 - **Default partner:** `demo-partner` (`00000000-0000-4000-8000-000000000001`) is **seeded automatically** on first backend startup (idempotent).
 - **Default accounts:** `admin` / `admin` (administrator) and `testuser` / `testuser` (scoped to `demo-partner`) are **seeded automatically** with `must_change_password = true`. Both prompt for a password change on first login at `http://localhost:4200` (additional accounts can be created via `python3 -m backend.core.create_user`).
 
-### 5. VS Code End-to-End Debugging (Docker)
+### 6. VS Code End-to-End Debugging (Docker)
 Start all 7 backend services with the optional localhost-only `debugpy` overlay (`5678`–`5684`):
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.debug.yml up -d \
@@ -149,7 +156,7 @@ docker compose -f docker-compose.yml -f docker-compose.debug.yml up -d \
 ```
 Then open **Run and Debug** (`Cmd+Shift+D`), select **`Docker: Debug ALL Backend Services`**, and press **`F5`**. Debug ports `5678`–`5684` are defined in [docker-compose.debug.yml](docker-compose.debug.yml).
 
-### 6. Stop / Clean Up
+### 7. Stop / Clean Up
 ```bash
 docker compose down        # stop services, keep data
 docker compose down -v     # stop services and wipe volumes
