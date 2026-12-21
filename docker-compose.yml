@@ -168,8 +168,11 @@ services:
       OSS_DB_NAME: oss
       OSS_DB_USER: postgres
       OSS_DB_PASSWORD: postgres
+      OTEL_SERVICE_NAME: oss-trace-collector
+      TRACES_DIR: /traces
     volumes:
       - ./backend:/app/backend
+      - ./traces:/traces
     command: ["python3", "-m", "uvicorn", "backend.core.trace_collector:app", "--host", "0.0.0.0", "--port", "4318"]
     depends_on:
       db-migrate:
@@ -397,7 +400,7 @@ services:
       dockerfile: docker/Dockerfile.workers
     environment:
       <<: *order-workflow-env
-      OTEL_SERVICE_NAME: oss-inventory-reconcillation
+      OTEL_SERVICE_NAME: oss-inventory-reconciliation
       INVENTORY_URL: http://inventory-api:8003
       RECONCILIATION_MODE: "${RECONCILIATION_MODE:-AUTO_FIX}"
       RECONCILIATION_INTERVAL_SECONDS: "${RECONCILIATION_INTERVAL_SECONDS:-60}"

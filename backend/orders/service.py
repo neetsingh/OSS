@@ -89,7 +89,7 @@ def submit(conn, partner_id: UUID, reference: str, key: str, product: str, devic
         locks = sorted((f"order-ref:{partner_id}:{reference}", f"order-key:{partner_id}:{key}"))
         if imsi is not None:
             locks.append("activation-identity:" + json.dumps([str(partner_id), device, imsi]))
-            locks.append(f"simulator-device:{device}")
+            locks.append(f"device:{device}")
             locks.sort()
         for lock in locks:
             conn.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(lock, 0)))).first()

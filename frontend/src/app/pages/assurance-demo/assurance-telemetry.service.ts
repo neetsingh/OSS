@@ -34,7 +34,7 @@ export class AssuranceTelemetryService {
           }
         }),
         catchError(error => {
-          console.error('Assurance simulation telemetry failed', error);
+          console.error('Service Assurance telemetry failed', error);
           if (sequence === this.sequence) this.status.set('error');
           return EMPTY;
         })

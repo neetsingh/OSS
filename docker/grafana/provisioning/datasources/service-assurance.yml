@@ -1,6 +1,6 @@
 apiVersion: 1
 datasources:
-  - name: Assurance simulation Prometheus
+  - name: Service Assurance Prometheus
     uid: assurance-simulation-prometheus
     type: prometheus
     access: proxy

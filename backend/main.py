@@ -28,8 +28,8 @@ from backend.assurance.telemetry import shutdown_demo_telemetry
 from backend.api.health import root_router, router as health_router
 from backend.api.inventory import router as inventory_router
 from backend.api.orders import router as orders_router
-from backend.api.tmf import router as tmf_router
-from backend.api.tmf import inventory_router as tmf_inventory_router
+from backend.api.tmf_orders_inventory import router as tmf_router
+from backend.api.tmf_orders_inventory import inventory_router as tmf_inventory_router
 from backend.api.bulk_orders import router as bulk_orders_router
 from backend.api.reconciliation import router as reconciliation_router
 from backend.api.tracing import router as tracing_router

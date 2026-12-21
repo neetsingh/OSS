@@ -297,7 +297,7 @@ All 10 NTN snapshot-comparison scenarios are simulated interactively in the **Dr
   - `backend:8000/metrics` — `orders_received_total` (bounded partner cardinality)
   - `order-orchestrator:8002` — `oss_order_results_total`, `oss_order_failures_by_reason_total`, `oss_activation_request_duration_seconds`, `activation_attempts_total`, `order_state_transitions_total`, `orders_by_state`, `order_dlq_messages`
   - `inventory-reconciliation:8004/metrics` — `reconciliation_drift_total`, `reconciliation_current_drift`, `reconciliation_last_run_timestamp`
-- **OpenTelemetry tracing:** End-to-end W3C trace context propagation across **API → Outbox Relay → Orchestrator → Activation Stub → Inventory API** (and Reconciliation), persisted by `trace-collector` into `oss.trace_span` (7-day TTL).
+- **OpenTelemetry tracing:** End-to-end W3C trace context propagation across **API → Outbox Relay → Orchestrator → Activation Stub → Inventory API** (and Reconciliation), persisted by `trace-collector` into `oss.trace_span` and daily JSONL files under `traces/traces-YYYY-MM-DD.jsonl` (7-day TTL).
 - **Grafana dashboard:** [order-workflow.json](docker/grafana/provisioning/dashboards/order-workflow.json) (`NTN Device Activation Orders — Operations & SLOs`, available at `http://localhost:3000/d/order-workflow`) covering Golden Signals, 99% SLO & Error Budget, latency percentiles, failure root causes, lifecycle funnel, DLQ depth, tenant intake, and worker capacity.
 - **SLO alert rules:** Defined in [orders.yml](docker/prometheus-rules/orders.yml) and unit-tested with `promtool` in [tmf-slos.test.yml](docker/tests/tmf-slos.test.yml):
   1. `OrderSuccessRateSLOBreach` — terminal order success rate `< 99%` over `5m` (`for: 2m`, severity `warning`).
@@ -307,7 +307,7 @@ All 10 NTN snapshot-comparison scenarios are simulated interactively in the **Dr
 
 ## Service Assurance
 
-The prototype includes an interactive **Assurance / SLOs** simulation page in the UI at `http://localhost:4200/assurance-demo` (redirected from `/assurance`, implemented in [assurance-demo.component.ts](frontend/src/app/pages/assurance-demo/assurance-demo.component.ts) and [scenarios.ts](frontend/src/app/pages/assurance-demo/scenarios.ts)). It models the **Part 3** production scenarios step-by-step with live metrics, OpenTelemetry trace spans, copyable 3GPP/PromQL operator commands, and an isolated Grafana dashboard ([assurance-simulation.json](docker/grafana/provisioning/dashboards/assurance-simulation.json)).
+The prototype includes an interactive **Assurance / SLOs** simulation page in the UI at `http://localhost:4200/assurance-demo` (redirected from `/assurance`, implemented in [assurance-demo.component.ts](frontend/src/app/pages/assurance-demo/assurance-demo.component.ts) and [scenarios.ts](frontend/src/app/pages/assurance-demo/scenarios.ts)). It models the **Part 3** production scenarios step-by-step with live metrics, OpenTelemetry trace spans, copyable 3GPP/PromQL operator commands, and an isolated Grafana dashboard ([service-assurance.json](docker/grafana/provisioning/dashboards/service-assurance.json)).
 
 ### Interactive UI Scenarios (`Assurance / SLOs`)
 
@@ -321,7 +321,7 @@ The prototype includes an interactive **Assurance / SLOs** simulation page in th
 ### UI Features & Telemetry
 - **Tabs per step:** `Evidence`, `Impact`, and `Playbook` (3GPP/PromQL ops commands for `UDM`, `AMF`, `SM-DP+`, `SMF/UPF`, `RAN RIC`, and `Gateway` APIs).
 - **Embedded Trace Viewer:** Renders step-by-step OpenTelemetry spans with `simulation=true`, `slo.scenario`, `slo.phase`, `slo.success_pct`, `slo.latency_ms`, `slo.affected`, `slo.error_budget_burn`, and `ntn.step.*` attributes.
-- **Isolated Demo Metrics & Dashboard:** Publishes simulated metrics via [telemetry.py](backend/assurance/telemetry.py) (`oss_assurance_demo_success_ratio`, `oss_assurance_demo_latency_seconds`, `oss_assurance_demo_affected`, `oss_assurance_demo_burn_ratio`, `oss_assurance_demo_step`, `oss_assurance_demo_alarm_level`, `oss_assurance_demo_events_total`) to Prometheus and [assurance-simulation.json](docker/grafana/provisioning/dashboards/assurance-simulation.json).
+- **Isolated Demo Metrics & Dashboard:** Publishes simulated metrics via [telemetry.py](backend/assurance/telemetry.py) (`oss_assurance_demo_success_ratio`, `oss_assurance_demo_latency_seconds`, `oss_assurance_demo_affected`, `oss_assurance_demo_burn_ratio`, `oss_assurance_demo_step`, `oss_assurance_demo_alarm_level`, `oss_assurance_demo_events_total`) to Prometheus and [service-assurance.json](docker/grafana/provisioning/dashboards/service-assurance.json).
 
 ### Part 3 Requirement Mapping
 

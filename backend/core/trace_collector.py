@@ -1,9 +1,13 @@
 """Internal OTLP/HTTP trace receiver with durable, bounded retention."""
 
 import asyncio
+import json
 import logging
+import os
+import threading
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from google.protobuf.json_format import MessageToDict
@@ -12,11 +16,29 @@ from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTrace
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 
+from backend.core.logging_json import configure_json_logging
 from backend.core.orm import TraceCollectionSettings, TraceSpan
 from backend.core.session import workflow_session as connect
 
+configure_json_logging()
 log = logging.getLogger("oss.trace_collector")
 MAX_BATCH_BYTES = 16 * 1024 * 1024
+RETENTION_DAYS = 7
+TRACES_DIR = Path(os.getenv("TRACES_DIR", str(Path(__file__).resolve().parents[2] / "traces")))
+_write_lock = threading.Lock()
+
+
+def _write_spans_to_fs(records: list[dict]) -> None:
+    """Append collected trace spans to a daily JSONL file under TRACES_DIR."""
+    if not records:
+        return
+    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    TRACES_DIR.mkdir(parents=True, exist_ok=True)
+    path = TRACES_DIR / f"traces-{day}.jsonl"
+    lines = "".join(json.dumps(record["span"], separators=(",", ":")) + "\n" for record in records)
+    with _write_lock:
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(lines)
 
 
 def collect(payload: bytes) -> int:
@@ -47,12 +69,23 @@ def collect(payload: bytes) -> int:
             return 0
         for offset in range(0, len(records), 500):
             conn.execute(insert(TraceSpan).values(records[offset:offset + 500]).on_conflict_do_nothing())
+    _write_spans_to_fs(records)
     return len(records)
 
 
 def purge_expired() -> None:
+    cutoff = datetime.now(timezone.utc) - timedelta(days=RETENTION_DAYS)
     with connect() as conn:
-        conn.execute(delete(TraceSpan).where(TraceSpan.captured_at < datetime.now(timezone.utc) - timedelta(days=7)))
+        conn.execute(delete(TraceSpan).where(TraceSpan.captured_at < cutoff))
+    if TRACES_DIR.exists():
+        cutoff_date = cutoff.date()
+        for path in TRACES_DIR.glob("traces-*.jsonl"):
+            try:
+                file_date = datetime.strptime(path.stem.removeprefix("traces-"), "%Y-%m-%d").date()
+                if file_date < cutoff_date:
+                    path.unlink(missing_ok=True)
+            except ValueError:
+                continue
 
 
 async def cleanup() -> None:

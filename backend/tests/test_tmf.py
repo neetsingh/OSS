@@ -8,7 +8,7 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 from sqlalchemy import func, insert, select, update
 
-from backend.api import orders, tmf
+from backend.api import orders, tmf_orders_inventory as tmf
 from backend.core.auth import get_auth_context
 from backend.core.orm import ActivationMetadataValue, OutboxEvent, Partner, ServiceOrder
 from backend.core.session import workflow_session

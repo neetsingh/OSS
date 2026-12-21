@@ -194,7 +194,7 @@ def activate_operation(operation_id: str, request: OperationRequest):
     reason = None
     with connect() as conn:
         conn.execute(select(func.pg_advisory_xact_lock(
-            func.hashtextextended(f"simulator-device:{request.device_ref}", 0)
+            func.hashtextextended(f"device:{request.device_ref}", 0)
         )))
         operation = conn.execute(select(*SimulatorOperation.__table__.columns).where(
             SimulatorOperation.operation_id == operation_id,

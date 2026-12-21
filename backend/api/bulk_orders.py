@@ -20,7 +20,7 @@ from openpyxl.utils.exceptions import InvalidFileException
 from pydantic import ValidationError
 from sqlalchemy import select
 
-from backend.api.tmf import TMFOrder, create_service_order, order_batch_scope
+from backend.api.tmf_orders_inventory import TMFOrder, create_service_order, order_batch_scope
 from backend.core.auth import AuthContext, get_auth_context, require_partner_scope, require_permission
 from backend.core.orm import Partner
 from backend.core.session import api_session as connect

@@ -1,4 +1,4 @@
-"""Isolated metrics and traces for the browser-only assurance simulation."""
+"""Isolated metrics and traces for the browser-only service assurance view."""
 
 import os
 import time
@@ -14,7 +14,7 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Gauge, generate_latest
 from pydantic import BaseModel, ConfigDict, Field
 
-router = APIRouter(tags=["assurance simulation"])
+router = APIRouter(tags=["service assurance"])
 registry = CollectorRegistry()
 metrics_lock = Lock()
 labels = ("scenario", "simulated")

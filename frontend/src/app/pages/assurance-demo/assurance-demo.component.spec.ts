@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { AssuranceTelemetryService } from './assurance-telemetry.service';
 
-describe('assurance simulation', () => {
+describe('service assurance', () => {
   function createDemo(): AssuranceDemoComponent {
     TestBed.configureTestingModule({
       providers: [{ provide: AssuranceTelemetryService, useValue: { publish: vi.fn(), status: signal('waiting'), traceId: signal(null) } }]

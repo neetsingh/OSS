@@ -10,7 +10,7 @@ from opentelemetry.trace import NonRecordingSpan, SpanContext, TraceFlags, set_s
 from pydantic import BaseModel
 from sqlalchemy import func, insert, select, update
 
-from backend.api.tmf import inventory_query, inventory_result, inventory_router
+from backend.api.tmf_orders_inventory import inventory_query, inventory_result, inventory_router
 from backend.core.orm import ActivationOperation, OrderEvent, OrderRequest, ServiceInstance, ServiceOrder, SimulatorOperation
 from backend.core.logging_json import configure_json_logging
 from backend.core.session import workflow_session as connect

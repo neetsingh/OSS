@@ -124,7 +124,7 @@ class LiveInventoryTest(unittest.TestCase):
     def test_stub_and_inventory_receipt_are_idempotent(self):
         from fastapi.testclient import TestClient
 
-        from backend.api import tmf
+        from backend.api import tmf_orders_inventory as tmf
         from backend.inventory import api as inventory_api
 
         order_id, operation_id = self.order("processing")
@@ -166,7 +166,7 @@ class LiveInventoryTest(unittest.TestCase):
         from fastapi.testclient import TestClient
         from sqlalchemy import update
 
-        from backend.api import tmf
+        from backend.api import tmf_orders_inventory as tmf
         from backend.core.orm import OrderRequest, SimulatorOperation
         from backend.inventory import api as inventory_api
         from backend.orders.ntn import activation_intent
@@ -282,7 +282,7 @@ class LiveInventoryTest(unittest.TestCase):
         import httpx
         from fastapi.testclient import TestClient
 
-        from backend.api import tmf
+        from backend.api import tmf_orders_inventory as tmf
         from backend.inventory import api as inventory_api
         from backend.inventory import reconciliation
 

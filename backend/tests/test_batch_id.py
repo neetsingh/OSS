@@ -6,7 +6,7 @@ from uuid import uuid4
 import pytest
 
 from backend.api.orders import CSV_COLUMNS, build_order_history_csv
-from backend.api.tmf import _batch_id_override, inventory_result, order_batch_scope, order_result
+from backend.api.tmf_orders_inventory import _batch_id_override, inventory_result, order_batch_scope, order_result
 from backend.orders.service import generate_batch_id
 
 
