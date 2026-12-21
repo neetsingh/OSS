@@ -24,8 +24,20 @@ interface DisplaySpan {
   depth: number;
   parentDescription: string;
   issue: { label: string; reasons: string[] } | null;
+  orderState: string | null;
+  ossAttributes: { key: string; value: string }[];
   attributes: { key: string; value: string }[];
   events: { name: string; detail: string }[];
+}
+
+interface TraceContextSummary {
+  finalState: string | null;
+  batchId: string | null;
+  imsi: string | null;
+  msisdn: string | null;
+  subscriberState: string | null;
+  roamingRoutes: string | null;
+  driftRecovery: string | null;
 }
 
 interface TimelineTick {
@@ -43,6 +55,7 @@ interface DisplayTrace {
   issueCount: number;
   window: string | null;
   availableFilters: string[];
+  summary: TraceContextSummary;
 }
 
 const SERVICE_TIERS = new Map<string, string>([
@@ -95,6 +108,14 @@ const SERVICE_TIERS = new Map<string, string>([
           >ASGI</button>
         </div>
         <div class="dt-actions">
+          <input
+            type="search"
+            class="dt-search"
+            [value]="searchQuery()"
+            (input)="searchQuery.set($any($event.target).value)"
+            placeholder="Filter span, state, IMSI…"
+            aria-label="Filter trace spans"
+          />
           @if (orderId || traceId) {
             <button type="button" class="dt-btn" (click)="load()" [disabled]="loading()">
               {{ loading() ? 'Loading…' : loaded() ? 'Reload' : 'Load trace data' }}
@@ -132,6 +153,37 @@ const SERVICE_TIERS = new Map<string, string>([
                 {{ trace.spans.length }} spans · {{ trace.serviceCount }} services · {{ trace.issueCount }} issues · {{ trace.window === null ? 'no timestamps' : trace.window }}
               </span>
             </div>
+            @if (trace.summary.finalState || trace.summary.batchId || trace.summary.imsi || trace.summary.msisdn) {
+              <div class="dt-summary-bar" aria-label="Order and subscriber summary">
+                @if (trace.summary.finalState; as fs) {
+                  <span class="dt-summary-chip">
+                    <span class="dt-summary-key">Final State</span>
+                    <span class="dt-state-badge" [attr.data-state]="fs">{{ fs }}</span>
+                  </span>
+                }
+                @if (trace.summary.batchId) {
+                  <span class="dt-summary-chip"><span class="dt-summary-key">Batch</span><code>{{ trace.summary.batchId }}</code></span>
+                }
+                @if (trace.summary.imsi) {
+                  <span class="dt-summary-chip"><span class="dt-summary-key">IMSI/SUPI</span><code>{{ trace.summary.imsi }}</code></span>
+                }
+                @if (trace.summary.msisdn) {
+                  <span class="dt-summary-chip"><span class="dt-summary-key">MSISDN</span><code>{{ trace.summary.msisdn }}</code></span>
+                }
+                @if (trace.summary.subscriberState) {
+                  <span class="dt-summary-chip"><span class="dt-summary-key">Intent</span><code>{{ trace.summary.subscriberState }}</code></span>
+                }
+                @if (trace.summary.roamingRoutes) {
+                  <span class="dt-summary-chip"><span class="dt-summary-key">Routes</span><code>{{ trace.summary.roamingRoutes }}</code></span>
+                }
+                @if (trace.summary.driftRecovery) {
+                  <span class="dt-summary-chip dt-summary-drift">
+                    <span class="dt-summary-key">Drift</span>
+                    <span class="dt-state-badge" data-state="repaired">{{ trace.summary.driftRecovery }}</span>
+                  </span>
+                }
+              </div>
+            }
 
             @if (!trace.spans.length) {
               <div class="dt-state dt-state-muted">No stored spans for this recorded trace ID.</div>
@@ -181,6 +233,7 @@ const SERVICE_TIERS = new Map<string, string>([
                     <tr>
                       <th scope="col" class="col-name">Name<span class="dt-col-resizer" [class.active]="resizingCol() === 0" role="separator" aria-orientation="vertical" aria-label="Resize Name column" (pointerdown)="startResize($event, 0)" (dblclick)="resetColumnWidths()"></span></th>
                       <th scope="col" class="col-status">Status<span class="dt-col-resizer" [class.active]="resizingCol() === 1" role="separator" aria-orientation="vertical" aria-label="Resize Status column" (pointerdown)="startResize($event, 1)" (dblclick)="resetColumnWidths()"></span></th>
+                      <th scope="col" class="col-state">Order State</th>
                       <th scope="col" class="col-type">Type<span class="dt-col-resizer" [class.active]="resizingCol() === 2" role="separator" aria-orientation="vertical" aria-label="Resize Type column" (pointerdown)="startResize($event, 2)" (dblclick)="resetColumnWidths()"></span></th>
                       <th scope="col" class="col-initiator">Initiator<span class="dt-col-resizer" [class.active]="resizingCol() === 3" role="separator" aria-orientation="vertical" aria-label="Resize Initiator column" (pointerdown)="startResize($event, 3)" (dblclick)="resetColumnWidths()"></span></th>
                       <th scope="col" class="col-num">Start<span class="dt-col-resizer" [class.active]="resizingCol() === 4" role="separator" aria-orientation="vertical" aria-label="Resize Start column" (pointerdown)="startResize($event, 4)" (dblclick)="resetColumnWidths()"></span></th>
@@ -211,6 +264,13 @@ const SERVICE_TIERS = new Map<string, string>([
                           </span>
                         </td>
                         <td class="col-status" [attr.data-tone]="item.statusTone">{{ item.statusLabel }}</td>
+                        <td class="col-state">
+                          @if (item.orderState) {
+                            <span class="dt-state-badge" [attr.data-state]="item.orderState">{{ item.orderState }}</span>
+                          } @else {
+                            <span class="dt-muted-dash">—</span>
+                          }
+                        </td>
                         <td class="col-type">{{ item.spanType }}</td>
                         <td class="col-initiator">
                           <span class="dt-initiator-link" [attr.title]="item.parentDescription">{{ item.service }}</span>
@@ -220,7 +280,7 @@ const SERVICE_TIERS = new Map<string, string>([
                       </tr>
                     } @empty {
                       <tr class="dt-empty-row">
-                        <td colspan="6">No spans match filter "{{ activeFilter() }}".</td>
+                        <td colspan="7">No spans match filter "{{ activeFilter() }}".</td>
                       </tr>
                     }
                   </tbody>
@@ -267,8 +327,22 @@ const SERVICE_TIERS = new Map<string, string>([
                         <div><dt>Start offset</dt><dd class="dt-mono">{{ selected.offset }}</dd></div>
                         <div><dt>Duration</dt><dd class="dt-mono">{{ selected.duration }}</dd></div>
                       </dl>
+                      @if (selected.ossAttributes.length) {
+                        <h5 class="dt-section-label dt-section-oss">Order &amp; Subscriber Context</h5>
+                        <dl class="dt-dl">
+                          @for (attr of selected.ossAttributes; track attr.key) {
+                            <div><dt class="dt-mono">{{ attr.key }}</dt><dd class="dt-mono">
+                              @if (attr.key === 'oss.order.state') {
+                                <span class="dt-state-badge" [attr.data-state]="attr.value">{{ attr.value }}</span>
+                              } @else {
+                                {{ attr.value }}
+                              }
+                            </dd></div>
+                          }
+                        </dl>
+                      }
                       @if (selected.attributes.length) {
-                        <h5 class="dt-section-label">Span attributes</h5>
+                        <h5 class="dt-section-label">Technical Span Attributes</h5>
                         <dl class="dt-dl">
                           @for (attr of selected.attributes; track attr.key) {
                             <div><dt class="dt-mono">{{ attr.key }}</dt><dd class="dt-mono">{{ attr.value }}</dd></div>
@@ -756,16 +830,74 @@ const SERVICE_TIERS = new Map<string, string>([
       font-variant-numeric: tabular-nums;
     }
     .dt-footer-bar code {
+      background: #202124;
       color: #bdc1c6;
+      padding: 1px 5px;
+      border-radius: 3px;
+      border: 1px solid #3c4043;
       font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
     }
 
     @media (max-width: 680px) {
-      .col-type, .col-initiator { display: none; }
+      .col-type, .col-initiator, .col-state { display: none; }
       .col-name { width: 52%; }
       .col-status { width: 16%; }
       .col-num { width: 16%; }
     }
+
+    /* Enhanced summary bar, state badges, and search */
+    .dt-search {
+      height: 24px;
+      width: 170px;
+      padding: 0 8px;
+      border-radius: 4px;
+      border: 1px solid #3c4043;
+      background: #17181b;
+      color: #e8eaed;
+      font-size: 11px;
+    }
+    .dt-search::placeholder { color: #80868b; }
+    .dt-search:focus { outline: none; border-color: #8ab4f8; }
+    .dt-summary-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 14px;
+      padding: 5px 10px;
+      background: #1b1d21;
+      border-bottom: 1px solid #3c4043;
+      font-size: 11px;
+    }
+    .dt-summary-chip { display: inline-flex; align-items: center; gap: 5px; }
+    .dt-summary-key { color: #9aa0a6; font-size: 10px; text-transform: uppercase; letter-spacing: 0.03em; }
+    .dt-summary-chip code {
+      background: #292a2d;
+      color: #e8eaed;
+      padding: 1px 6px;
+      border-radius: 3px;
+      border: 1px solid #3c4043;
+      font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    }
+    .col-state { width: 11%; white-space: nowrap; }
+    .dt-muted-dash { color: #5f6368; }
+    .dt-state-badge {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      background: #3c4043;
+      color: #e8eaed;
+    }
+    .dt-state-badge[data-state="accepted"] { background: #174ea6; color: #d2e3fc; }
+    .dt-state-badge[data-state="processing"] { background: #5f370e; color: #fde293; }
+    .dt-state-badge[data-state="pending_retry"] { background: #3c1f6e; color: #e9d5ff; }
+    .dt-state-badge[data-state="completed"] { background: #0d652d; color: #ceead6; }
+    .dt-state-badge[data-state="failed"],
+    .dt-state-badge[data-state="manual_review"] { background: #8c1d18; color: #fad2cf; }
+    .dt-state-badge[data-state="repaired"] { background: #7a4b00; color: #fde293; }
+    .dt-section-oss { color: #8ab4f8; }
   `]
 })
 export class TraceViewerComponent implements OnChanges, OnDestroy {
@@ -789,10 +921,11 @@ export class TraceViewerComponent implements OnChanges, OnDestroy {
   readonly loading = signal(false);
   readonly error = signal('');
   readonly activeFilter = signal<string>('ALL');
+  readonly searchQuery = signal<string>('');
   readonly showInternalHttp = signal(false);
   readonly selectedSpanId = signal<string | null>(null);
   readonly inspectorTab = signal<'details' | 'json'>('details');
-  private readonly defaultColumnWidths = [37, 10, 14, 21, 9, 9];
+  private readonly defaultColumnWidths = [32, 8, 11, 12, 19, 9, 9];
   readonly columnWidths = signal<number[]>([...this.defaultColumnWidths]);
   readonly resizingCol = signal<number | null>(null);
   private resizeState: {
@@ -944,12 +1077,20 @@ export class TraceViewerComponent implements OnChanges, OnDestroy {
 
   filteredSpans(trace: DisplayTrace): DisplaySpan[] {
     const filter = this.activeFilter();
+    const query = this.searchQuery().trim().toLowerCase();
     const includeAsgi = this.showInternalHttp();
     return trace.orderedSpans.filter(item => {
       if (!includeAsgi && this.isInternalAsgiSpan(item.span)) return false;
-      if (filter === 'ALL') return true;
-      if (filter === 'Issues') return item.issue !== null;
-      return item.tier === filter || item.spanType === filter;
+      if (filter === 'Issues' && item.issue === null) return false;
+      if (filter !== 'ALL' && filter !== 'Issues' && item.tier !== filter && item.spanType !== filter) return false;
+      if (!query) return true;
+      const haystack = [
+        item.span.display_name || item.span.name || '',
+        item.service,
+        item.orderState ?? '',
+        ...item.ossAttributes.map(a => a.value),
+      ].join(' ').toLowerCase();
+      return haystack.includes(query);
     });
   }
 
@@ -991,10 +1132,13 @@ export class TraceViewerComponent implements OnChanges, OnDestroy {
       const status = this.statusFor(item.span, issue);
       const spanType = this.typeFor(item.span, item.tier);
       const icon = this.iconFor(spanType, issue !== null);
-      const attributes = (item.span.attributes ?? []).map(attr => ({
+      const allAttrs = (item.span.attributes ?? []).map(attr => ({
         key: attr.key,
         value: this.formatAttrValue(attr)
       }));
+      const ossAttributes = allAttrs.filter(attr => attr.key.startsWith('oss.'));
+      const attributes = allAttrs.filter(attr => !attr.key.startsWith('oss.'));
+      const orderState = ossAttributes.find(attr => attr.key === 'oss.order.state')?.value ?? null;
       const events = (item.span.events ?? []).map(ev => ({
         name: ev.name || 'event',
         detail: (ev.attributes ?? []).map(a => `${a.key}=${this.formatAttrValue(a)}`).join(', ') || '—'
@@ -1016,6 +1160,8 @@ export class TraceViewerComponent implements OnChanges, OnDestroy {
         depth: 0,
         parentDescription: 'Root span',
         issue,
+        orderState,
+        ossAttributes,
         attributes,
         events
       };
@@ -1031,6 +1177,22 @@ export class TraceViewerComponent implements OnChanges, OnDestroy {
     const ticks = this.buildTicks(range);
     const availableFilters = Array.from(new Set(baseSpans.map(s => s.tier).filter(t => t !== 'Unrecorded')));
 
+    const findAttr = (key: string): string | null => {
+      for (const s of orderedSpans) {
+        const hit = s.ossAttributes.find(a => a.key === key);
+        if (hit && hit.value) return hit.value;
+      }
+      return null;
+    };
+    const stateValues = orderedSpans.map(s => s.orderState).filter((v): v is string => !!v);
+    const rank = new Map<string, number>([
+      ['accepted', 1], ['pending_retry', 2], ['processing', 3],
+      ['manual_review', 4], ['failed', 5], ['completed', 6],
+    ]);
+    const finalState = stateValues.length
+      ? stateValues.reduce((best, cur) => ((rank.get(cur) ?? 0) >= (rank.get(best) ?? 0) ? cur : best))
+      : null;
+
     return {
       traceId: trace.trace_id,
       spans: baseSpans,
@@ -1040,7 +1202,34 @@ export class TraceViewerComponent implements OnChanges, OnDestroy {
       serviceCount: new Set(raw.filter(item => item.service !== 'Service not recorded').map(item => item.service)).size,
       issueCount: baseSpans.filter(item => item.issue !== null).length,
       window: first === null ? null : this.formatNanos(range),
-      availableFilters
+      availableFilters,
+      summary: {
+        finalState,
+        batchId: findAttr('oss.batch.id'),
+        imsi: findAttr('oss.subscriber.imsi'),
+        msisdn: findAttr('oss.subscriber.msisdn'),
+        subscriberState: findAttr('oss.subscriber.state'),
+        roamingRoutes: findAttr('oss.service.roaming_routes'),
+        driftRecovery: (() => {
+          const reconSpan = orderedSpans.find(s =>
+            s.span.name === 'reconciliation.restore_active' ||
+            s.attributes.some(a => a.key === 'reconciliation.drift_type')
+          );
+          if (reconSpan) {
+            const driftType = reconSpan.attributes.find(a => a.key === 'reconciliation.drift_type')?.value
+              ?? reconSpan.ossAttributes.find(a => a.key === 'oss.drift.type')?.value
+              ?? 'MISSING_IN_INVENTORY';
+            const action = reconSpan.attributes.find(a => a.key === 'reconciliation.action')?.value
+              ?? reconSpan.ossAttributes.find(a => a.key === 'oss.reconciliation.action')?.value
+              ?? 'RESTORE_ACTIVE';
+            return `${driftType} → ${action}`;
+          }
+          const hasDriftEvent = orderedSpans.some(s =>
+            s.events.some(e => e.name === 'activation.drift')
+          );
+          return hasDriftEvent ? 'MISSING_IN_INVENTORY (unresolved)' : null;
+        })(),
+      },
     };
   }
 
@@ -1069,6 +1258,9 @@ export class TraceViewerComponent implements OnChanges, OnDestroy {
   }
 
   private statusFor(span: TraceSpan, issue: DisplaySpan['issue']): { label: string; tone: DisplaySpan['statusTone'] } {
+    if (span.name === 'reconciliation.restore_active' || this.attribute(span.attributes, 'reconciliation.action')) {
+      return { label: 'REPAIRED', tone: 'warn' };
+    }
     const driftCase = this.attribute(span.attributes, 'simulation.drift.case')?.trim();
     if (driftCase) {
       return { label: 'DRIFT', tone: 'warn' };
@@ -1220,6 +1412,7 @@ export class TraceViewerComponent implements OnChanges, OnDestroy {
       const parentDescription = cyclic.has(entry.item.span.span_id)
         ? `Cyclic parent relationship: ${parentId}`
         : !parentId ? 'Root span'
+        : parentId === '0000000000000001' ? 'Linked asynchronously via trace_id'
         : !entry.linked ? `Parent not recorded: ${parentId}`
         : `Parent: ${parentId}`;
       result.push({ ...entry.item, depth: entry.depth, parentDescription });

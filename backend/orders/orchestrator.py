@@ -38,7 +38,7 @@ RETRY_ENABLED = os.environ.get("ACTIVATION_RETRY_ENABLED", "true").lower() == "t
 MAX_ATTEMPTS = int(os.environ.get("ACTIVATION_MAX_ATTEMPTS", "3"))
 EFFECTIVE_MAX_ATTEMPTS = MAX_ATTEMPTS if RETRY_ENABLED else 1
 HTTP_TIMEOUT = float(os.environ.get("ACTIVATION_TIMEOUT_SECONDS", "2"))
-SIMULATE_DRIFT_ON_TIMEOUT = True
+SIMULATE_DRIFT_ON_TIMEOUT = os.environ.get("SIMULATE_DRIFT_ON_TIMEOUT", "true").lower() == "true"
 if MAX_ATTEMPTS < 1 or not math.isfinite(HTTP_TIMEOUT) or HTTP_TIMEOUT <= 0:
     raise ValueError("Activation attempt limit and timeout must be positive")
 ORDER_RESULTS = Counter("oss_order_results_total", "Terminal order results", ["outcome"])
@@ -271,32 +271,39 @@ def finish(order_id, row, success, reason="activation_unconfirmed"):
                     ).returning(ServiceInstance.service_id)).scalar_one()
                     record_order_event(conn, order_id, "INVENTORY", "inventory.created",
                                        inventory_created_message(configuration))
-            conn.execute(update(ServiceOrder).where(ServiceOrder.order_id == order_id).values(
-                status=transition(order["status"], "completed"), service_id=service_id, updated_at=func.now(),
-            ))
-            record_order_event(conn, order_id, "ORCHESTRATOR", "order.completed",
-                               "Order completed after simulated activation.")
+            with trace.get_tracer(__name__).start_as_current_span("order.completed") as span:
+                conn.execute(update(ServiceOrder).where(ServiceOrder.order_id == order_id).values(
+                    status=transition(order["status"], "completed"), service_id=service_id, updated_at=func.now(),
+                ))
+                if service_id is not None:
+                    span.set_attribute("oss.service.id", str(service_id))
+                record_order_event(conn, order_id, "ORCHESTRATOR", "order.completed",
+                                   "Order completed after simulated activation.")
         else:
-            conn.execute(update(ServiceOrder).where(ServiceOrder.order_id == order_id).values(
-                status=transition(order["status"], "failed"), updated_at=func.now(),
-            ))
-            log.warning("Order %s needs manual review: %s", order_id, reason)
-            if reason == "activation_timeout_drift":
-                manual_msg = (
-                    "activation_stub timed out after recording the operation; inventory was skipped "
-                    "(MISSING_IN_INVENTORY drift). Run reconciliation or manual review."
-                )
-            elif reason == "activation_rejected":
-                manual_msg = "Activation was permanently rejected by activation_stub; manual review required."
-            else:
-                manual_msg = "Activation outcome was not confirmed; manual review required."
-            record_order_event(conn, order_id, "ORCHESTRATOR", "order.manual_review", manual_msg, "WARNING")
-            headers = inject_trace_headers(order["correlation_id"])
-            conn.execute(insert(OutboxEvent).values(
-                order_id=order_id, event_type="order.failed.dlq", routing_key=messaging.DLQ_ROUTING_KEY,
-                payload={"order_id": str(order_id), "reason": reason},
-                trace_context=headers,
-            ))
+            with trace.get_tracer(__name__).start_as_current_span("order.manual_review") as span:
+                conn.execute(update(ServiceOrder).where(ServiceOrder.order_id == order_id).values(
+                    status=transition(order["status"], "failed"), updated_at=func.now(),
+                ))
+                log.warning("Order %s needs manual review: %s", order_id, reason)
+                if reason == "activation_timeout_drift":
+                    manual_msg = (
+                        "activation_stub timed out after recording the operation; inventory was skipped "
+                        "(MISSING_IN_INVENTORY drift). Run reconciliation or manual review."
+                    )
+                elif reason == "activation_rejected":
+                    manual_msg = "Activation was permanently rejected by activation_stub; manual review required."
+                else:
+                    manual_msg = "Activation outcome was not confirmed; manual review required."
+                span.set_status(Status(StatusCode.ERROR, manual_msg))
+                if reason:
+                    span.set_attribute("oss.failure.reason", reason)
+                record_order_event(conn, order_id, "ORCHESTRATOR", "order.manual_review", manual_msg, "WARNING")
+                headers = inject_trace_headers(order["correlation_id"])
+                conn.execute(insert(OutboxEvent).values(
+                    order_id=order_id, event_type="order.failed.dlq", routing_key=messaging.DLQ_ROUTING_KEY,
+                    payload={"order_id": str(order_id), "reason": reason},
+                    trace_context=headers,
+                ))
         conn.execute(update(ActivationOperation).where(
             ActivationOperation.operation_id == row["operation_id"]
         ).values(status="completed" if success else "failed",

@@ -72,7 +72,7 @@ def run_once(client, mode):
         return _run_once(client, mode)
 
 
-def _run_once(client, mode, on_progress=None):
+def _run_once(client, mode, on_progress=None, *, source=None, run_id=None):
     report = scan(client)
     for kind, count in report["counts"].items():
         drift_total.labels(kind).inc(count)
@@ -93,7 +93,12 @@ def _run_once(client, mode, on_progress=None):
                 fixes.append({"finding": finding, "error": msg})
             else:
                 try:
-                    result = request(client, "POST", f"{INVENTORY_URL}/internal/reconciliation/resolve", json=finding)
+                    payload = {**finding, "mode": mode}
+                    if source is not None:
+                        payload["source"] = source
+                    if run_id is not None:
+                        payload["runId"] = str(run_id)
+                    result = request(client, "POST", f"{INVENTORY_URL}/internal/reconciliation/resolve", json=payload)
                 except httpx.HTTPError as exc:
                     fixes.append({"finding": finding, "error": f"Resolution outcome unknown: {type(exc).__name__}"})
                     if on_progress:
@@ -226,7 +231,7 @@ def execute(mode, source="manual"):
                                 ReconciliationEvidence.run_id == run_id,
                             ).values(remaining=progress["remaining"]["findings"]))
 
-                report = _run_once(client, mode, save_evidence)
+                report = _run_once(client, mode, save_evidence, source=source, run_id=run_id)
         with connect() as conn:
             conn.execute(update(ReconciliationRun).where(ReconciliationRun.run_id == run_id).values(
                 status="completed", finished_at=func.now(), counts=report["counts"],

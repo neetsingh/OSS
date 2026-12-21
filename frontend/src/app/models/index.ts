@@ -104,6 +104,8 @@ export interface TmfService {
   batchId?: string | null;
   activationRef: string | null;
   updatedAt: string;
+  reconciled?: boolean;
+  driftType?: string | null;
 }
 
 export interface InventoryFilters {

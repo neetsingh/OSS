@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, insert, select, update
 
 from backend.api.tmf_orders_inventory import inventory_query, inventory_result, inventory_router
-from backend.core.orm import ActivationOperation, OrderEvent, OrderRequest, ServiceInstance, ServiceOrder, SimulatorOperation
+from backend.core.orm import ActivationOperation, OrderEvent, OrderRequest, ServiceInstance, ServiceOrder, SimulatorOperation, TraceSpan
 from backend.core.logging_json import configure_json_logging
 from backend.core.session import workflow_session as connect
 from backend.core.tracing import configure_tracing
@@ -37,6 +37,9 @@ class DriftResolution(BaseModel):
     deviceId: str
     serviceId: UUID | None = None
     activationRef: UUID | None = None
+    source: str | None = None
+    mode: str | None = None
+    runId: str | None = None
 
 
 @app.get("/health")
@@ -170,9 +173,26 @@ def resolve_drift(finding: DriftResolution):
         if original_trace_id and len(original_trace_id) == 32:
             try:
                 tid = int(original_trace_id, 16)
+                anchor_span_id = conn.execute(
+                    select(TraceSpan.span["span_id"].astext)
+                    .where(
+                        TraceSpan.trace_id == original_trace_id,
+                        TraceSpan.span["name"].astext.in_(("order.manual_review", "order.orchestrate")),
+                    )
+                    .order_by(TraceSpan.captured_at.desc())
+                    .limit(1)
+                ).scalar_one_or_none()
+                if not anchor_span_id:
+                    anchor_span_id = conn.execute(
+                        select(TraceSpan.span["span_id"].astext)
+                        .where(TraceSpan.trace_id == original_trace_id)
+                        .order_by(TraceSpan.captured_at.asc())
+                        .limit(1)
+                    ).scalar_one_or_none()
+                sid = int(anchor_span_id, 16) if anchor_span_id and len(anchor_span_id) == 16 else 1
                 parent_ctx = set_span_in_context(NonRecordingSpan(SpanContext(
                     trace_id=tid,
-                    span_id=1,
+                    span_id=sid,
                     is_remote=True,
                     trace_flags=TraceFlags(TraceFlags.SAMPLED),
                 )))
@@ -198,18 +218,27 @@ def resolve_drift(finding: DriftResolution):
             ActivationOperation.order_id == source["order_id"],
             ActivationOperation.operation_kind == "activate",
         ).values(status="completed", last_checked_at=func.now(), updated_at=func.now()))
+        span_attrs = {
+            "reconciliation.drift_type": finding.driftType,
+            "reconciliation.action": "RESTORE_ACTIVE",
+            "reconciliation.device_id": finding.deviceId,
+            "reconciliation.order_id": str(source["order_id"]),
+            "reconciliation.service_id": str(service_id),
+            "reconciliation.previous_order_status": previous_status,
+            "reconciliation.mode": finding.mode or "AUTO_FIX",
+            "oss.service.id": str(service_id),
+            "oss.drift.type": finding.driftType,
+            "oss.reconciliation.action": "RESTORE_ACTIVE",
+            "http.response.status_code": 200,
+        }
+        if finding.source:
+            span_attrs["reconciliation.source"] = finding.source
+        if finding.runId:
+            span_attrs["reconciliation.run_id"] = finding.runId
         with trace.get_tracer(__name__).start_as_current_span(
             "reconciliation.restore_active",
             context=parent_ctx,
-            attributes={
-                "reconciliation.drift_type": finding.driftType,
-                "reconciliation.action": "RESTORE_ACTIVE",
-                "reconciliation.device_id": finding.deviceId,
-                "reconciliation.order_id": str(source["order_id"]),
-                "reconciliation.service_id": str(service_id),
-                "reconciliation.previous_order_status": previous_status,
-                "http.response.status_code": 200,
-            },
+            attributes=span_attrs,
         ):
             record_order_event(
                 conn,

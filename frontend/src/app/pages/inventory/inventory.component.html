@@ -48,6 +48,7 @@
                 <th scope="col">Batch ID</th>
                 <th scope="col">Device / Service</th>
                 <th scope="col">State</th>
+                <th scope="col">Drift / Recovery</th>
                 <th scope="col">Partner</th>
                 <th scope="col">Updated</th>
                 <th scope="col" class="col-action">Inspect</th>
@@ -63,6 +64,17 @@
                   </th>
                   <td>
                     <span class="status-pill" [attr.data-tone]="stateTone(service.state)">{{ service.state }}</span>
+                  </td>
+                  <td>
+                    @if (service.reconciled) {
+                      <span class="status-pill" data-tone="amber"
+                        [attr.title]="'Recovered from ' + (service.driftType || 'MISSING_IN_INVENTORY') + ' drift via reconciliation (RESTORE_ACTIVE)'">
+                        RECONCILED
+                      </span>
+                      <span class="secondary">{{ service.driftType || 'MISSING_IN_INVENTORY' }}</span>
+                    } @else {
+                      <span class="secondary">Direct</span>
+                    }
                   </td>
                   <td class="identifier">{{ service.partnerId }}</td>
                   <td class="mono cell-date">{{ service.updatedAt | date:'short' }}</td>
@@ -110,6 +122,17 @@
               <div><dt>Device ID</dt><dd class="mono">{{ service.deviceId }}</dd></div>
               <div><dt>Service Specification</dt><dd class="mono">{{ service.serviceSpec }}</dd></div>
               <div><dt>State</dt><dd><span class="status-pill" [attr.data-tone]="stateTone(service.state)">{{ service.state }}</span></dd></div>
+              <div>
+                <dt>Drift / Recovery</dt>
+                <dd>
+                  @if (service.reconciled) {
+                    <span class="status-pill" data-tone="amber">RECONCILED</span>
+                    <span class="secondary mono"> {{ service.driftType || 'MISSING_IN_INVENTORY' }} → RESTORE_ACTIVE</span>
+                  } @else {
+                    <span>Direct activation</span>
+                  }
+                </dd>
+              </div>
               <div><dt>Partner ID</dt><dd class="mono">{{ service.partnerId }}</dd></div>
               <div><dt>Order ID</dt><dd class="mono">{{ service.orderId || 'Not recorded' }}</dd></div>
               <div><dt>External ID</dt><dd class="mono">{{ service.externalId || 'Not recorded' }}</dd></div>

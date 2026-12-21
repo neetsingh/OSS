@@ -21,7 +21,9 @@ ORDER_TOPICS = frozenset({
     "orders", "orders.orchestrator", "orders.submissions.v1",
     "orders.events", "orders.dlq.v1",
 })
-LOG_NAME = re.compile(r"oss-[A-Za-z0-9_.-]+(?:\.log(?:\.[0-9]+(?:\.gz)?)?|\.pre-collector\.gz)\Z")
+LOG_NAME = re.compile(r"oss-[A-Za-z0-9_.-]+(?:\.log(?:\.[A-Za-z0-9_.-]+)?|\.pre-collector\.gz)\Z")
+TRACE_NAME = re.compile(r"traces-\d{4}-\d{2}-\d{2}\.jsonl\Z")
+PG_PORT = "5436"
 
 
 class ResetError(Exception):
@@ -41,7 +43,7 @@ def command(*args: str, input_text: str | None = None) -> str:
 
 
 def psql(sql: str) -> str:
-    return command("exec", "-T", "postgres", "psql", "-X", "-U", "postgres", "-d", "oss",
+    return command("exec", "-T", "postgres", "psql", "-X", "-p", PG_PORT, "-U", "postgres", "-d", "oss",
                    "-v", "ON_ERROR_STOP=1", "-A", "-t", input_text=sql).strip()
 
 
@@ -51,8 +53,10 @@ def compose_config() -> dict:
         raise ResetError("This reset only targets the local Compose project named 'oss'.")
     services = config["services"]
     api_env = services["backend"]["environment"]
-    if api_env.get("OSS_DB_HOST") != "postgres" or api_env.get("OSS_DB_NAME") != "oss":
-        raise ResetError("The API database is not the expected Compose postgres/oss database.")
+    if (api_env.get("OSS_DB_HOST") != "postgres"
+            or api_env.get("OSS_DB_NAME") != "oss"
+            or str(api_env.get("OSS_DB_PORT")) != PG_PORT):
+        raise ResetError(f"The API database is not the expected Compose postgres:{PG_PORT}/oss database.")
     for service in ("order-orchestrator", "order-relay"):
         bootstrap = services[service]["environment"].get("KAFKA_BOOTSTRAP_SERVERS", "")
         if "kafka:9092" not in bootstrap:
@@ -91,17 +95,11 @@ def database_snapshot() -> dict:
     return json.loads(psql(sql))
 
 
-def list_kafka_topics(config: dict) -> list[str]:
-    services = config["services"]
-    configured = {services[name]["environment"].get("ORDER_TOPIC", "orders.submissions.v1")
-                  for name in ("order-orchestrator", "order-relay")}
-    if len(configured) != 1 or not all(isinstance(name, str) and name for name in configured):
-        raise ResetError("Order relay and orchestrator do not share one configured topic.")
-    targets = ORDER_TOPICS | configured
+def list_kafka_topics(_config: dict | None = None) -> list[str]:
     output = command("exec", "-T", "kafka", "/opt/kafka/bin/kafka-topics.sh",
                      "--bootstrap-server", "localhost:9092", "--list")
     existing = {line.strip() for line in output.splitlines() if line.strip()}
-    return sorted(existing & targets)
+    return sorted(existing & ORDER_TOPICS)
 
 
 def active_consumer_groups() -> list[str]:
@@ -128,28 +126,33 @@ def reset_kafka_topics(topics: list[str]) -> None:
             pass
 
 
-def log_files() -> list[tuple[str, int, int, int, int]]:
-    path = ROOT / "logs"
+def _list_safe_files(directory: str, pattern: re.Pattern[str]) -> list[tuple[str, int, int, int, int]]:
+    path = ROOT / directory
     if not path.exists() and not path.is_symlink():
         return []
     if path.is_symlink() or not path.is_dir():
-        raise ResetError("The logs path must be a real directory, not a symlink or another file.")
+        raise ResetError(f"The {directory} path must be a real directory, not a symlink or another file.")
     result = []
     with os.scandir(path) as entries:
         for entry in entries:
+            if entry.name == ".DS_Store":
+                continue
             info = entry.stat(follow_symlinks=False)
-            if not stat.S_ISREG(info.st_mode) or not LOG_NAME.fullmatch(entry.name):
-                raise ResetError(f"Unexpected entry in logs directory; inspect it before resetting: {entry.name!r}")
+            if not stat.S_ISREG(info.st_mode) or not pattern.fullmatch(entry.name):
+                raise ResetError(
+                    f"Unexpected entry in {directory} directory; inspect it before resetting: {entry.name!r}"
+                )
             result.append((entry.name, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns))
     return sorted(result)
 
 
-def clear_logs(files: list[tuple[str, int, int, int, int]]) -> None:
-    if log_files() != files:
-        raise ResetError("Log files changed since the preview; inspect them before retrying.")
+def _clear_safe_files(directory: str, pattern: re.Pattern[str], label: str,
+                      files: list[tuple[str, int, int, int, int]]) -> None:
+    if _list_safe_files(directory, pattern) != files:
+        raise ResetError(f"{label} files changed since the preview; inspect them before retrying.")
     if not files:
         return
-    path = ROOT / "logs"
+    path = ROOT / directory
     fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         for name, device, inode, size, modified in files:
@@ -157,11 +160,27 @@ def clear_logs(files: list[tuple[str, int, int, int, int]]) -> None:
             if not stat.S_ISREG(info.st_mode) or (
                 info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
             ) != (device, inode, size, modified):
-                raise ResetError(f"Log file changed since the preview: {name!r}")
+                raise ResetError(f"{label} file changed since the preview: {name!r}")
             os.unlink(name, dir_fd=fd)
-            print(f"Removed log: {name}", flush=True)
+            print(f"Removed {label.lower()}: {name}", flush=True)
     finally:
         os.close(fd)
+
+
+def log_files() -> list[tuple[str, int, int, int, int]]:
+    return _list_safe_files("logs", LOG_NAME)
+
+
+def clear_logs(files: list[tuple[str, int, int, int, int]]) -> None:
+    _clear_safe_files("logs", LOG_NAME, "Log", files)
+
+
+def trace_files() -> list[tuple[str, int, int, int, int]]:
+    return _list_safe_files("traces", TRACE_NAME)
+
+
+def clear_traces(files: list[tuple[str, int, int, int, int]]) -> None:
+    _clear_safe_files("traces", TRACE_NAME, "Trace", files)
 
 
 def validate(snapshot: dict, running: set[str]) -> None:
@@ -252,6 +271,7 @@ def main() -> int:
         snapshot = database_snapshot()
         topics = list_kafka_topics(config)
         files = log_files()
+        tfiles = trace_files()
         prom_vol = prometheus_volume(config)
         print("Database rows to clear:")
         for name in TABLES:
@@ -261,6 +281,9 @@ def main() -> int:
             print(f"  {name}")
         print("Log files to remove:")
         for name, *_ in files:
+            print(f"  {name}")
+        print("Trace files to remove:")
+        for name, *_ in tfiles:
             print(f"  {name}")
         print(f"Prometheus TSDB volume to clear: {prom_vol or '(not found)'}")
         print(f"Running services: {', '.join(sorted(running)) or '(none)'}")
@@ -280,6 +303,8 @@ def main() -> int:
         print("Database reset committed.", flush=True)
         phase = "log removal"
         clear_logs(files)
+        phase = "trace removal"
+        clear_traces(tfiles)
         phase = "prometheus cleanup"
         clear_prometheus(prom_vol)
         print("Reset complete. Restart the application with: docker compose up -d --wait")

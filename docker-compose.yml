@@ -348,6 +348,7 @@ services:
       ACTIVATION_TIMEOUT_SECONDS: "${ACTIVATION_TIMEOUT_SECONDS:-2}"
       ACTIVATION_RETRY_ENABLED: "${ACTIVATION_RETRY_ENABLED:-true}"
       ACTIVATION_MAX_ATTEMPTS: "${ACTIVATION_MAX_ATTEMPTS:-3}"
+      SIMULATE_DRIFT_ON_TIMEOUT: "${SIMULATE_DRIFT_ON_TIMEOUT:-true}"
     volumes:
       - ./backend:/app/backend
     command: ["python3", "-m", "backend.orders.orchestrator"]

@@ -12,7 +12,7 @@ from sqlalchemy import select
 
 from backend.api.models import Text
 from backend.core.auth import AuthContext, get_auth_context, require_partner_scope, require_permission
-from backend.core.orm import ActivationOperation, OrderRequest, ServiceInstance, ServiceOrder
+from backend.core.orm import ActivationOperation, OrderEvent, OrderRequest, ServiceInstance, ServiceOrder
 from backend.core.session import api_session as connect
 from backend.core.workflow_metrics import bounded_partner_label, orders_received
 from backend.orders.service import Conflict, UnknownPartner, submit
@@ -188,6 +188,7 @@ def get_tmf_order(order_id: UUID, ctx: AuthContext = Depends(get_auth_context)):
 
 
 def inventory_result(row):
+    reconciled = bool(row.get("reconciled"))
     return {
         "batchId": row.get("batch_id"),
         "id": row["service_id"], "partnerId": row["partner_id"], "deviceId": row["protected_device_ref"],
@@ -195,14 +196,23 @@ def inventory_result(row):
         "serviceSpec": row["product_ref"],
         "orderId": row["order_id"], "externalId": row["partner_order_ref"],
         "activationRef": row["operation_id"], "updatedAt": row["updated_at"],
+        "reconciled": reconciled,
+        "driftType": "MISSING_IN_INVENTORY" if reconciled else None,
     }
 
 
 def inventory_query():
+    reconciled = (
+        select(OrderEvent.event_id)
+        .where(OrderEvent.order_id == ServiceOrder.order_id, OrderEvent.code == "reconciliation.fixed")
+        .exists()
+        .label("reconciled")
+    )
     return select(
         ServiceOrder.batch_id,
         *ServiceInstance.__table__.columns, ServiceOrder.order_id, ServiceOrder.partner_order_ref,
         ActivationOperation.operation_id,
+        reconciled,
     ).outerjoin(ServiceOrder, ServiceOrder.service_id == ServiceInstance.service_id).outerjoin(
         ActivationOperation, (ActivationOperation.order_id == ServiceOrder.order_id)
         & (ActivationOperation.operation_kind == "activate"),

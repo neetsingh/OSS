@@ -28,3 +28,18 @@ def inject_trace_headers(correlation_id: str | None = None, *, extra: dict[str, 
     if extra:
         headers.update(extra)
     return headers
+
+
+def enrich_span(span, **attributes) -> None:
+    """Attach non-null OSS data and state attributes to a recording OpenTelemetry span."""
+    if span is None or not span.is_recording():
+        return
+    for key, value in attributes.items():
+        if value is None:
+            continue
+        if isinstance(value, (bool, int, float, str)):
+            span.set_attribute(key, value)
+        elif isinstance(value, (list, tuple)):
+            span.set_attribute(key, ",".join(str(v) for v in value))
+        else:
+            span.set_attribute(key, str(value))
