@@ -57,7 +57,17 @@ flowchart LR
 ```
 
 - **Sync path (`HTTP 202`):** API validates TMF641 payload, acquires sorted PostgreSQL advisory locks, saves `service_order` + `outbox_event` in **one transaction**, and returns immediately.
-- **Async path (at-least-once):** `order-relay` (`SKIP LOCKED`) publishes to Kafka (`acks=all`) with W3C trace headers → `order-orchestrator` runs the state machine & retries → `activation_stub` activates → `inventory-api` records `ACTIVE` / `PARKED` → `inventory-reconciliation` scans and fixes drift every 60s.
+- **Async path (at-least-once):** `order-relay` (`SKIP LOCKED`) publishes to Kafka 3.9 KRaft (`acks=all`, 7 topics initialized via `kafka-init`) with W3C trace headers → `order-orchestrator` runs the state machine & retries → `activation_stub` activates → `inventory-api` records `ACTIVE` / `PARKED` → `inventory-reconciliation` scans and fixes drift every 60s.
+
+---
+
+## Architecture & Presentation Decks
+
+| Deliverable | Coverage |
+|---|---|
+| [Part-1_OSS_Target_Architecture.pptx](Part-1_OSS_Target_Architecture.pptx) | 11 slides · Current vs. Target OSS Architecture, TM Forum ODA/eTOM, NTN Inventory & Ephemeris, Build/Buy, Roadmap, Observability & Risks |
+| [Part-2_Order_inventory_prototype.pptx](Part-2_Order_inventory_prototype.pptx) | 17 slides · End-to-End Prototype Code Walkthrough (Angular 21, FastAPI 11 routers, PG 24 tables, Kafka 3.9, Workers, Grafana/Prometheus/SLOs) |
+| [Part-3_Service_Assurance_SLOs.pptx](Part-3_Service_Assurance_SLOs.pptx) | 15 slides · Incident A & B (Problem → Detection Tiers → Root Cause + PromQL → NTN Remediation → Prevention & Outcome), Impact Model, Closed-Loop & SLAs |
 
 ---
 
@@ -128,6 +138,9 @@ Works **out of the box** with the default `SIMULATE_DRIFT_ON_TIMEOUT=true`:
 | `GET /tmf-api/serviceInventory/v4/service` · `GET /services` | TMF638 inventory filtered by device, partner, and state |
 | `GET /reconciliation/history` · `POST /reconciliation/run` | Drift run history, `AUTO_FIX`/`REPORT_ONLY`, single-sheet `.xlsx` export |
 | `GET /tracing/traces/{trace_id}` · `/tracing/orders/{order_id}` | Persisted OpenTelemetry trace lookup (7-day TTL) |
+| `GET /health`, `/health/ready`, `/health/live` · `GET /partners`, `/activation-metadata` | Readiness/liveness probes, partner directory, NTN spec defaults |
+
+**Angular 21 UI Routes:** `/login`, `/orders`, `/order-history`, `/inventory`, `/traces/:traceId`, `/drift-lab`, `/assurance-demo` (alias `/assurance`), `/catalog`, `/partners`.
 
 **MNO Roaming Routes (dual-mode 4G + 5G supported):**
 - **4G / NB-IoT NTN:** `S6a` (Auth), `S8` (Data), `SGd` / `S6c` (SMS), `T6a` / `T6b` (IoT/NIDD)
@@ -139,10 +152,10 @@ Works **out of the box** with the default `SIMULATE_DRIFT_ON_TIMEOUT=true`:
 ## Observability & Service Assurance
 
 - **Structured logs (ELK-ready NDJSON):** All 7 Python services log flat JSON lines via Fluent Bit ([fluent-bit.conf](docker/fluent-bit.conf)) to `./logs/<container>.log` (`20M` rotation, 5 files, gzip).
-- **Prometheus metrics:** Scraped from `backend:8000/metrics`, `order-orchestrator:8002`, and `inventory-reconciliation:8004/metrics` ([prometheus.yml](docker/prometheus.yml)).
+- **Prometheus metrics:** Scraped every `10s` (`15s` global) from `backend:8000/metrics`, `order-orchestrator:8002`, and `inventory-reconciliation:8004/metrics` ([prometheus.yml](docker/prometheus.yml), 90d TSDB).
 - **OpenTelemetry traces:** Propagated across API → Relay → Orchestrator → Stub → Inventory; persisted in `oss.trace_span` and daily JSONL files under `./traces/traces-YYYY-MM-DD.jsonl` (7-day retention).
-- **Grafana dashboards:** [order-workflow.json](docker/grafana/provisioning/dashboards/order-workflow.json) (Golden Signals, 99% SLO, latency p95, failure donut) and [service-assurance.json](docker/grafana/provisioning/dashboards/service-assurance.json) (isolated synthetic demo metrics).
-- **SLO alerts ([orders.yml](docker/prometheus-rules/orders.yml)):** `OrderSuccessRateSLOBreach` (`< 99%` over `5m`, `for: 2m`) and `ActivationLatencySLOBreach` (`p95 > 2s` over `5m`, `for: 2m`).
+- **Grafana dashboards:** [order-workflow.json](docker/grafana/provisioning/dashboards/order-workflow.json) (`23` panels: Golden Signals, 99% SLO, Error Budget Remaining, p95 latency, failure breakdown) and [service-assurance.json](docker/grafana/provisioning/dashboards/service-assurance.json) (`7` panels: isolated synthetic demo metrics).
+- **SLO alerts ([orders.yml](docker/prometheus-rules/orders.yml)):** `OrderSuccessRateSLOBreach` (`< 99%` over `5m`, `for: 2m`) and `ActivationLatencySLOBreach` (`p95 > 2s` over `5m`, `for: 2m`), evaluated in Prometheus (`:9090/alerts`). *Note: Alertmanager external paging is not implemented in the current prototype (planned for production).*
 - **Service Assurance UI (`/assurance-demo`):** Interactive walkthrough of **Part 3** scenarios (`01 / INCIDENT A`, `02 / INCIDENT B`, `03 / CLOSED LOOP`, `04 / ROLLBACK`) with `Evidence` / `Impact` / `Playbook` tabs and embedded Trace Viewer ([scenarios.ts](frontend/src/app/pages/assurance-demo/scenarios.ts)). Telemetry is synthetic (`simulation=true`).
 
 ---
@@ -154,6 +167,7 @@ Works **out of the box** with the default `SIMULATE_DRIFT_ON_TIMEOUT=true`:
 | **State machine** | `backend/tests/test_state_machine.py` |
 | **Idempotency** | `backend/tests/test_orders.py`, `backend/tests/test_duplicate_activation.py`, `backend/tests/test_tmf.py` |
 | **Reconciliation** | `backend/tests/test_drift_classifier.py`, `backend/tests/test_reconciliation_history.py`, `backend/tests/test_live_inventory.py` |
+| **Assurance & Telemetry** | `backend/tests/test_assurance.py`, `backend/tests/test_assurance_demo_telemetry.py`, `backend/tests/test_tracing.py` |
 | **SLO alerts** | `docker/tests/tmf-slos.test.yml` |
 
 ```bash
@@ -191,5 +205,6 @@ docker run --rm -v "$PWD/docker:/checks:ro" --entrypoint promtool prom/prometheu
 - [docker-compose.yml](docker-compose.yml) · [docker-compose.debug.yml](docker-compose.debug.yml) · [.env.example](.env.example)
 - [001-oss-schema.sql](artifacts/schema/001-oss-schema.sql) · [002-oss-seed-data.sql](artifacts/schema/002-oss-seed-data.sql) · [oss-ntn-e2e.postman_collection.json](artifacts/apidog/oss-ntn-e2e.postman_collection.json)
 - [orchestrator.py](backend/orders/orchestrator.py) · [relay.py](backend/orders/relay.py) · [activation_stub.py](backend/orders/activation_stub.py) · [tmf_orders_inventory.py](backend/api/tmf_orders_inventory.py) · [drift.py](backend/inventory/drift.py)
+- [simulate_1000_orders.py](scripts/simulate_1000_orders.py) · [reset_transactions.py](scripts/reset_transactions.py) · [setup-dev.sh](scripts/setup-dev.sh)
 - [prometheus.yml](docker/prometheus.yml) · [orders.yml](docker/prometheus-rules/orders.yml) · [tmf-slos.test.yml](docker/tests/tmf-slos.test.yml) · [fluent-bit.conf](docker/fluent-bit.conf)
 - [order-workflow.json](docker/grafana/provisioning/dashboards/order-workflow.json) · [service-assurance.json](docker/grafana/provisioning/dashboards/service-assurance.json)
