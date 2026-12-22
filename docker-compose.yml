@@ -197,11 +197,6 @@ services:
     volumes:
       - ./docker/tempo.yml:/etc/tempo.yaml:ro
       - tempo_data:/var/tempo
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3200/ready"]
-      interval: 10s
-      timeout: 5s
-      retries: 6
     networks:
       - oss-network
 
