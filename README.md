@@ -19,7 +19,7 @@ cd OSS
 # 1. Generate .env and .local-secrets/jwt-signing-key
 ./scripts/setup-dev.sh --skip-deps   # Windows: .\scripts\setup-dev.ps1 -SkipDeps
 
-# 2. Build and start all 16 containers
+# 2. Build and start all 17 containers
 docker compose up --build -d
 docker compose ps
 ```
@@ -29,11 +29,24 @@ docker compose ps
 | **Web UI** | `http://localhost:4200` | `admin` / `admin` · `testuser` / `testuser` *(prompts password change on first login)* |
 | **API & Swagger** | `http://localhost:8000/docs` | JWT via `/auth/login` |
 | **Grafana** | `http://localhost:3000` | `admin` / `admin` |
+| **Grafana Tempo** | `http://localhost:3200` | — *(TraceQL & OTLP trace store)* |
 | **Prometheus** | `http://localhost:9090` | — |
 | **Kafka UI** | `http://localhost:8085` | Broker: `localhost:9092` (host) / `kafka:9092` (Docker) |
 | **PostgreSQL 16** | `localhost:5436` (`oss` schema, 24 tables) | `postgres` / `postgres` |
 
 To stop: `docker compose down` *(add `-v` to wipe data and reinitialize cleanly).*
+
+---
+
+## Tech Stack
+
+| Layer | Technologies |
+|---|---|
+| **Frontend** | Angular 21 (Standalone Components, Signals, Lazy Routes), TypeScript, Vitest, Nginx |
+| **Backend & Workers** | Python, FastAPI, Uvicorn, Pydantic v2, SQLAlchemy 2, `openpyxl` |
+| **Data & Messaging** | PostgreSQL 16 (`oss` schema, 24 tables), Apache Kafka 3.9 (KRaft, `RF=1`), Kafka UI |
+| **Observability** | OpenTelemetry (OTLP/HTTP + W3C `traceparent`), Prometheus, Grafana, Grafana Tempo, Fluent Bit |
+| **Security & Testing** | Argon2id password hashing, HS256 JWT, Docker Compose, Pytest, `promtool` |
 
 ---
 
@@ -54,7 +67,7 @@ flowchart LR
     OTLP -.->|"forward"| TEMPO["Grafana Tempo (:3200)"]
     OTLP --> PG
     PROM["Prometheus (:9090)"] -.->|"scrape"| API & ORCH & RECON
-    GRAF["Grafana (:3000)"] --> PROM
+    GRAF["Grafana (:3000)"] --> PROM & TEMPO
 ```
 
 - **Sync path (`HTTP 202`):** API validates TMF641 payload, acquires sorted PostgreSQL advisory locks, saves `service_order` + `outbox_event` in **one transaction**, and returns immediately.
@@ -67,7 +80,7 @@ flowchart LR
 | Deliverable | Coverage |
 |---|---|
 | [Part-1_OSS_Target_Architecture.pptx](Part-1_OSS_Target_Architecture.pptx) | 11 slides · Current vs. Target OSS Architecture, TM Forum ODA/eTOM, NTN Inventory & Ephemeris, Build/Buy, Roadmap, Observability & Risks |
-| [Part-2_Order_inventory_prototype.pptx](Part-2_Order_inventory_prototype.pptx) | 17 slides · End-to-End Prototype Code Walkthrough (Angular 21, FastAPI 11 routers, PG 24 tables, Kafka 3.9, Workers, Grafana/Prometheus/SLOs) |
+| [Part-2_Order_inventory_prototype.pptx](Part-2_Order_inventory_prototype.pptx) | 19 slides · End-to-End Prototype Code Walkthrough (Angular 21, FastAPI 11 routers, PG 24 tables, Kafka 3.9, Workers, Grafana/Prometheus/Tempo/SLOs) |
 | [Part-3_Service_Assurance_SLOs.pptx](Part-3_Service_Assurance_SLOs.pptx) | 15 slides · Incident A & B (Problem → Detection Tiers → Root Cause + PromQL → NTN Remediation → Prevention & Outcome), Impact Model, Closed-Loop & SLAs |
 
 ---
@@ -218,5 +231,5 @@ docker run --rm -v "$PWD/docker:/checks:ro" --entrypoint promtool prom/prometheu
 - [001-oss-schema.sql](artifacts/schema/001-oss-schema.sql) · [002-oss-seed-data.sql](artifacts/schema/002-oss-seed-data.sql) · [oss-ntn-e2e.postman_collection.json](artifacts/apidog/oss-ntn-e2e.postman_collection.json)
 - [orchestrator.py](backend/orders/orchestrator.py) · [relay.py](backend/orders/relay.py) · [activation_stub.py](backend/orders/activation_stub.py) · [tmf_orders_inventory.py](backend/api/tmf_orders_inventory.py) · [drift.py](backend/inventory/drift.py)
 - [simulate_1000_orders.py](scripts/simulate_1000_orders.py) · [reset_transactions.py](scripts/reset_transactions.py) · [setup-dev.sh](scripts/setup-dev.sh)
-- [prometheus.yml](docker/prometheus.yml) · [orders.yml](docker/prometheus-rules/orders.yml) · [tmf-slos.test.yml](docker/tests/tmf-slos.test.yml) · [fluent-bit.conf](docker/fluent-bit.conf)
-- [order-workflow.json](docker/grafana/provisioning/dashboards/order-workflow.json) · [service-assurance.json](docker/grafana/provisioning/dashboards/service-assurance.json)
+- [prometheus.yml](docker/prometheus.yml) · [tempo.yml](docker/tempo.yml) · [orders.yml](docker/prometheus-rules/orders.yml) · [tmf-slos.test.yml](docker/tests/tmf-slos.test.yml) · [fluent-bit.conf](docker/fluent-bit.conf)
+- [order-workflow.json](docker/grafana/provisioning/dashboards/order-workflow.json) · [service-assurance.json](docker/grafana/provisioning/dashboards/service-assurance.json) · [ntn-amr-slos.json](docker/grafana/provisioning/dashboards/ntn-amr-slos.json)
