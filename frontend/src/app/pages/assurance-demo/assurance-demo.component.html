@@ -43,6 +43,7 @@
           }
         </div>
       </div>
+      <p class="slo-step-summary">{{ current().description }}</p>
       <ol class="slo-stepper">
         @for (event of selected().snapshots; track event.time; let i = $index) {
           <li [class.done]="i < step()" [class.current]="i === step()">
@@ -82,6 +83,38 @@
       </article>
     </div>
 
+    <!-- 3GPP NTN KPI Pillars (Core & IMS): Accessibility, Mobility & Retainability -->
+    <div class="slo-amr-strip" aria-label="3GPP Core and IMS Accessibility, Mobility and Retainability KPIs">
+      <div class="slo-amr-card" [class.breaching]="+amr().accessibility < 99">
+        <span class="slo-amr-name">Accessibility <small>Core: NAS/PDU Setup · IMS: SIP Reg &amp; CSSR</small></span>
+        <div class="slo-amr-vals">
+          <strong>{{ amr().accessibility }}%</strong>
+          <span class="slo-amr-burn">{{ amr().accBurn }}× burn</span>
+        </div>
+      </div>
+      <div class="slo-amr-card" [class.breaching]="+amr().mobility < 99">
+        <span class="slo-amr-name">Mobility <small>Core: Beam/N2 Handover · IMS: SRVCC Continuity</small></span>
+        <div class="slo-amr-vals">
+          <strong>{{ amr().mobility }}%</strong>
+          <span class="slo-amr-burn">{{ amr().mobBurn }}× burn</span>
+        </div>
+      </div>
+      <div class="slo-amr-card" [class.breaching]="+amr().retainability < 99">
+        <span class="slo-amr-name">Retainability <small>Core: 1 − Bearer Drops · IMS: 1 − Call/SMS Drops</small></span>
+        <div class="slo-amr-vals">
+          <strong>{{ amr().retainability }}%</strong>
+          <span class="slo-amr-burn">{{ amr().retBurn }}× burn</span>
+        </div>
+      </div>
+      <div class="slo-amr-card" [class.breaching]="amr().hssPending > 0 || +amr().hssAuth < 99.9">
+        <span class="slo-amr-name">HSS / UDM <small>S6a/N8 Auth · Sync Pending · Nudm p99</small></span>
+        <div class="slo-amr-vals">
+          <strong>{{ amr().hssAuth }}%</strong>
+          <span class="slo-amr-burn">{{ amr().hssPending }} pend · {{ amr().udmLatency }} ms</span>
+        </div>
+      </div>
+    </div>
+
     <!-- Main 2-Column Split (No Page Scroll) -->
     <div class="slo-split">
       <!-- Left: Trend Chart + Operator View -->
@@ -95,8 +128,12 @@
         </div>
 
         <div class="slo-pane-body">
-          <!-- Compact Trend Chart -->
+          <!-- Trend Chart with Clear Axis & Target Labels -->
           <div class="slo-chart-wrap">
+            <div class="slo-chart-head">
+              <span>{{ selected().metric }} trend</span>
+              <span class="slo-chart-target">Dashed line: 99.0% SLO target</span>
+            </div>
             <svg class="slo-chart" viewBox="0 0 400 120" preserveAspectRatio="none" role="img" [attr.aria-label]="'Success rate at this event: ' + current().success.toFixed(1) + ' percent'">
               <line x1="20" y1="26" x2="380" y2="26" class="gridline"></line>
               <line x1="20" y1="66" x2="380" y2="66" class="gridline"></line>
@@ -104,9 +141,14 @@
               <line x1="20" y1="38" x2="380" y2="38" class="target-line"></line>
               <polyline [attr.points]="chartPoints()" class="chart-line"></polyline>
               @for (event of visibleEvents(); track event.time; let i = $index) {
-                <circle [attr.cx]="20 + i * (360 / (selected().snapshots.length - 1))" [attr.cy]="110 - (event.success - 90) * 8" r="4" class="chart-dot"></circle>
+                <circle [attr.cx]="20 + i * (360 / (selected().snapshots.length - 1))" [attr.cy]="110 - (event.success - 90) * 8" r="4.5" class="chart-dot"></circle>
               }
             </svg>
+            <div class="chart-caption">
+              <span>{{ selected().snapshots[0].time }}</span>
+              <span>Current: {{ current().success.toFixed(1) }}%</span>
+              <span>{{ selected().snapshots[selected().snapshots.length - 1].time }}</span>
+            </div>
           </div>
 
           @for (event of [current()]; track event.time) {
@@ -149,18 +191,18 @@
           } @else if (detail() === 'impact') {
             <div class="slo-detail-content">
               <div class="impact-list">
-                <div><span>RESOURCE</span><strong>{{ selected().id === 'a' ? 'Subscriber core / OSS' : 'BEAM-5' }}</strong></div>
-                <div><span>SERVICE</span><strong>IoT data / device connectivity</strong></div>
-                <div><span>PARTNER</span><strong>Partner A · illustrative</strong></div>
-                <div><span>SLA</span><strong>Monthly 99.0% target</strong></div>
+                <div><span>1. RESOURCE</span><strong>{{ selected().id === 'a' ? 'UDM / HSS Sync & Provisioning GW' : 'BEAM-5 TX power (25 → 20 dBW, -5 dB)' }}</strong></div>
+                <div><span>2. SERVICE</span><strong>{{ selected().id === 'a' ? 'Activation & NAS Attach (IoT Data)' : 'IoT Data (PDU) · 2-Way Msg · SOS' }}</strong></div>
+                <div><span>3. PARTNER</span><strong>{{ selected().id === 'a' ? 'Partner A · 80 / 1,000 SIMs' : 'Partner A (50% beam, 250/500) · Partner B (20%, 240/1,200)' }}</strong></div>
+                <div><span>4. SLA &amp; CREDIT</span><strong>Monthly 99.5% Gold / 99.0% Silver · $50K MRR</strong></div>
               </div>
-              <p class="slo-copy">Example: 98.8% vs 99.0% target triggers a 10% credit on eligible charges (\$1,000 × 10% = \$100).</p>
+              <p class="slo-copy">Credit tiers ($50K MRR): ≥99.5% → 0% ($0) · 99.0–99.49% → 10% ($5,000) · 98.0–98.99% → 25% ($12,500) · 95.0–97.99% → 50% ($25,000) · &lt;95% → 100%.</p>
             </div>
           } @else {
             <div class="slo-detail-content">
               <p class="slo-copy"><strong>Context:</strong> {{ selected().context }}</p>
-              <p class="slo-copy"><strong>Safe automation:</strong> Bound blast radius, require approval for exceptions, verify post-change, retain audit trail.</p>
-              <p class="slo-copy"><strong>Handoff:</strong> Bangalore → Espoo → Mountain View.</p>
+              <p class="slo-copy"><strong>Guardrails:</strong> Max 500 UEs/action, 1 action/beam/hr, min confidence 0.60, 4m verify, rollback &amp; 1h freeze on fail, immutable audit log.</p>
+              <p class="slo-copy"><strong>24×7 Handoff &amp; KPIs:</strong> Bangalore (03:30–12:00 UTC) → Espoo (11:30–20:00) → Mountain View (19:30–04:00) · MTTD &lt;5m fast / &lt;6h slow · MTTR &lt;60m P1 · Detected Before Partner ≥80%.</p>
             </div>
           }
         </div>
@@ -176,6 +218,7 @@
           </span>
           <div class="slo-foot-links">
             <a [href]="'http://localhost:3000/d/assurance-simulation/assurance-simulation?var-scenario=' + selected().id" target="_blank" rel="noopener">Grafana ↗</a>
+            <a [href]="'http://localhost:3000/d/ntn-amr-slos/ntn-accessibility-mobility-and-retainability-error-budget-burn?var-scenario=' + selected().id" target="_blank" rel="noopener">AMR SLOs ↗</a>
             <a href="http://localhost:9090/graph?g0.expr=oss_assurance_demo_success_ratio&amp;g0.tab=1" target="_blank" rel="noopener">Prometheus ↗</a>
           </div>
         </div>

@@ -36,6 +36,26 @@ class DemoTelemetryTest(unittest.TestCase):
         self.assertIn('oss_assurance_demo_success_ratio{scenario="b",simulated="true"} 0.965', metrics)
         self.assertIn('oss_assurance_demo_burn_ratio{scenario="b",simulated="true"} 3.5', metrics)
         self.assertIn('oss_assurance_demo_alarm_level{scenario="b",simulated="true"} 2.0', metrics)
+        self.assertIn('oss_assurance_demo_slo_compliance{scenario="b",simulated="true"} 0.0', metrics)
+        self.assertIn('oss_assurance_demo_sla_credit_risk_pct{scenario="b",simulated="true"} 50.0', metrics)
+        self.assertIn('oss_assurance_demo_slow_burn_alert{scenario="b",simulated="true"} 1.0', metrics)
+        self.assertIn('oss_assurance_demo_accessibility_ratio{scenario="b",simulated="true"} 0.965', metrics)
+        self.assertIn('oss_assurance_demo_accessibility_burn_ratio{scenario="b",simulated="true"} 3.5', metrics)
+        self.assertIn('oss_assurance_demo_mobility_ratio{scenario="b",simulated="true"} 0.985', metrics)
+        self.assertIn('oss_assurance_demo_retainability_ratio{scenario="b",simulated="true"} 0.965', metrics)
+        self.assertIn('oss_assurance_demo_hss_udm_auth_success_ratio{scenario="b",simulated="true"} 0.999', metrics)
+        self.assertIn('oss_assurance_demo_udm_hss_sync_pending_records{scenario="b",simulated="true"} 0.0', metrics)
+        self.assertIn('oss_assurance_demo_udm_api_latency_ms{scenario="b",simulated="true"} 74.0', metrics)
+
+    def test_accepts_incident_a_8_steps(self):
+        self.event["scenario"] = "a"
+        self.event["step"] = 8
+        with patch("backend.assurance.telemetry.tracer") as tracer:
+            span = MagicMock()
+            span.get_span_context.return_value.trace_id = 456
+            tracer.start_as_current_span.return_value.__enter__.return_value = span
+            response = self.client.post("/assurance-demo/events", json=self.event)
+        self.assertEqual(response.status_code, 200)
 
     def test_rejects_invalid_scenario_and_out_of_range_step(self):
         self.event["scenario"] = "loop"

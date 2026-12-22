@@ -5,6 +5,8 @@ import json
 import logging
 import os
 import threading
+from urllib.error import URLError
+from urllib.request import Request as UrlRequest, urlopen
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -25,7 +27,25 @@ log = logging.getLogger("oss.trace_collector")
 MAX_BATCH_BYTES = 16 * 1024 * 1024
 RETENTION_DAYS = 7
 TRACES_DIR = Path(os.getenv("TRACES_DIR", str(Path(__file__).resolve().parents[2] / "traces")))
+TEMPO_OTLP_ENDPOINT = os.getenv("TEMPO_OTLP_ENDPOINT", "").strip()
 _write_lock = threading.Lock()
+
+
+def _forward_to_tempo(payload: bytes) -> None:
+    """Best-effort forward of OTLP protobuf trace batch to Grafana Tempo."""
+    if not TEMPO_OTLP_ENDPOINT:
+        return
+    req = UrlRequest(
+        TEMPO_OTLP_ENDPOINT,
+        data=payload,
+        headers={"Content-Type": "application/x-protobuf"},
+        method="POST",
+    )
+    try:
+        with urlopen(req, timeout=2):
+            pass
+    except (URLError, OSError, ValueError) as exc:
+        log.warning("Failed forwarding trace batch to Tempo (%s): %s", TEMPO_OTLP_ENDPOINT, exc)
 
 
 def _write_spans_to_fs(records: list[dict]) -> None:
@@ -70,6 +90,7 @@ def collect(payload: bytes) -> int:
         for offset in range(0, len(records), 500):
             conn.execute(insert(TraceSpan).values(records[offset:offset + 500]).on_conflict_do_nothing())
     _write_spans_to_fs(records)
+    _forward_to_tempo(payload)
     return len(records)
 
 

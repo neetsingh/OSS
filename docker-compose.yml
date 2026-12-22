@@ -156,7 +156,7 @@ services:
     depends_on:
       - backend
 
-  # Internal OTLP receiver and durable trace store
+  # Internal OTLP receiver, durable trace store & Tempo forwarder
   trace-collector:
     logging: *oss-logging
     build:
@@ -170,6 +170,7 @@ services:
       OSS_DB_PASSWORD: postgres
       OTEL_SERVICE_NAME: oss-trace-collector
       TRACES_DIR: /traces
+      TEMPO_OTLP_ENDPOINT: http://tempo:4318/v1/traces
     volumes:
       - ./backend:/app/backend
       - ./traces:/traces
@@ -179,6 +180,25 @@ services:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python3", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:4318/health', timeout=2).read()"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    networks:
+      - oss-network
+
+  # Grafana Tempo for distributed trace search (TraceQL) & Grafana correlation
+  tempo:
+    logging: *oss-logging
+    image: grafana/tempo:latest
+    container_name: oss-tempo
+    command: ["-config.file=/etc/tempo.yaml"]
+    ports:
+      - "127.0.0.1:3200:3200"
+    volumes:
+      - ./docker/tempo.yml:/etc/tempo.yaml:ro
+      - tempo_data:/var/tempo
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3200/ready"]
       interval: 10s
       timeout: 5s
       retries: 6
@@ -208,6 +228,7 @@ services:
       - oss-network
     depends_on:
       - prometheus
+      - tempo
 
   frontend:
     logging: *oss-logging
@@ -438,3 +459,5 @@ volumes:
     name: oss_current_prometheus_data
   grafana_data:
     name: oss_current_grafana_data
+  tempo_data:
+    name: oss_current_tempo_data

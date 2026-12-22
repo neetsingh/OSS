@@ -51,6 +51,7 @@ flowchart LR
     INV --> PG
     RECON["reconciliation (:8004)"] --> INV & STUB & PG
     API & RELAY & ORCH & STUB & INV & RECON -.->|"OTLP"| OTLP["trace-collector (:4318)"]
+    OTLP -.->|"forward"| TEMPO["Grafana Tempo (:3200)"]
     OTLP --> PG
     PROM["Prometheus (:9090)"] -.->|"scrape"| API & ORCH & RECON
     GRAF["Grafana (:3000)"] --> PROM
@@ -122,6 +123,17 @@ Works **out of the box** with the default `SIMULATE_DRIFT_ON_TIMEOUT=true`:
    curl -sS "http://localhost:8000/reconciliation/history?only_fixed=true" -H "Authorization: Bearer $TOKEN"
    ```
 4. **Verify:** Check the restored service in **Inventory** (`/inventory`) and open Grafana at `http://localhost:3000/d/order-workflow`.
+
+### Simulating Order Creation Faults & Drift
+
+`activation_stub` (`backend/orders/activation_stub.py`) uses `BatchFailureScheduler` (`FAILURE_BATCH_SIZE = 10`) with `FAILURE_RATE` (default `0.10` = 1 failure per 10 orders):
+
+- **Default (`FAILURE_MODE = "timeout"`):** Every failed order triggers **`ACTIVATION_RESPONSE_TIMEOUT`** (6.0s delay > `ACTIVATION_TIMEOUT_SECONDS=2`). With `SIMULATE_DRIFT_ON_TIMEOUT=true`, the orchestrator skips the inventory write and creates **`MISSING_IN_INVENTORY` drift** (`manual_review`).
+- **Simulating all 4 fault codes (`"mixed"` / `"error"`):** To also trigger the 3 core/gateway rejection codes during order creation, set `FAILURE_MODE = "mixed"` (50% timeouts + 50% rejections) or `"error"` (100% rejections) in `backend/orders/activation_stub.py`, increase `FAILURE_RATE` (e.g. `0.40` in `.env`), restart `activation_stub` (`docker compose up -d activation_stub`), and submit a batch of orders:
+  - `SUBSCRIBER_PROFILE_SYNC_DELAY`
+  - `PARTNER_GATEWAY_UNAVAILABLE`
+  - `CORE_PROVISIONING_OVERLOADED`
+  - `ACTIVATION_RESPONSE_TIMEOUT`
 
 *(The other 9 NTN drift cases — `missing-subscriber`, `parked-subscriber`, `imsi-mismatch`, `msisdn-mismatch`, `apn-mismatch`, `mode-mismatch`, `qos-mismatch`, `region-mismatch`, `roaming-route-missing`, `inventory-state-mismatch` — are simulated interactively in **Drift Lab** at `/drift-lab` via [oss-drift-cases.ts](frontend/src/app/pages/drift-lab/oss-drift-cases.ts).)*
 
@@ -196,7 +208,7 @@ docker run --rm -v "$PWD/docker:/checks:ro" --entrypoint promtool prom/prometheu
 | **Messaging** | Polling relay + single Kafka broker (`RF=1`) | Debezium CDC outbox, multi-AZ Kafka (`RF=3`, `min.insync.replicas=2`), DLQ replay tooling |
 | **Orchestration** | 1 worker (`max_poll_records=1`), sync stub | Horizontally scaled workers / Temporal, live 3GPP adapters, circuit breakers, post-activation attach verify |
 | **Reconciliation** | Periodic full snapshot compare | Sharded incremental delta sweeps, blast-radius caps, approval gates before bulk auto-fix |
-| **Observability** | Local Prometheus + PG traces + file logs | Mimir/Thanos, Tempo (tail sampling), Loki/ELK, Alertmanager burn-rate paging, strict cardinality caps |
+| **Observability** | Local Prometheus + PG/Tempo traces (`:3200`) + file logs | Mimir/Thanos, Tempo (S3 + tail sampling), Loki/ELK, Alertmanager burn-rate paging, strict cardinality caps |
 | **Security & Infra** | Local HS256 secret, plaintext HTTP, Compose | OIDC/mTLS (service mesh), Vault/KMS, Postgres RLS, Kubernetes with KEDA/HPA & multi-region DR |
 
 ---

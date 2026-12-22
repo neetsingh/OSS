@@ -21,6 +21,30 @@ export class AssuranceDemoComponent implements OnInit, OnDestroy {
   readonly current = computed(() => this.selected().snapshots[this.step()]);
   readonly visibleEvents = computed(() => this.selected().snapshots.slice(0, this.step() + 1));
   readonly burn = computed(() => ((100 - this.current().success) / 1).toFixed(1));
+  readonly amr = computed(() => {
+    const id = this.selected().id;
+    const snap = this.current();
+    const s = snap.success;
+    const acc = id === 'a' || id === 'b' ? s : 99.4;
+    const mob = id === 'a' ? 99.8 : id === 'b' ? (snap.severity === 'critical' ? 98.5 : 99.2) : s;
+    const ret = id === 'a' ? (snap.severity === 'critical' ? 99.2 : 99.6) : s;
+    const hssAuth = id === 'a' && (snap.severity === 'warning' || snap.severity === 'critical') ? s : 99.9;
+    const hssPending = id === 'a' && (snap.severity === 'warning' || snap.severity === 'critical') ? snap.affected : 0;
+    const udmLatency = id === 'a' && (snap.severity === 'warning' || snap.severity === 'critical')
+      ? Math.round(180 + (100 - s) * 7.5)
+      : (snap.severity === 'critical' ? 74 : 52);
+    return {
+      accessibility: acc.toFixed(1),
+      accBurn: ((100 - acc) / 1).toFixed(1),
+      mobility: mob.toFixed(1),
+      mobBurn: ((100 - mob) / 1).toFixed(1),
+      retainability: ret.toFixed(1),
+      retBurn: ((100 - ret) / 1).toFixed(1),
+      hssAuth: hssAuth.toFixed(1),
+      hssPending,
+      udmLatency
+    };
+  });
   readonly chartPoints = computed(() => this.visibleEvents().map((event, index) =>
     `${20 + index * (360 / (this.selected().snapshots.length - 1))},${110 - (event.success - 90) * 8}`
   ).join(' '));

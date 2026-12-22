@@ -1,20 +1,844 @@
 {
   "uid": "assurance-simulation",
-  "title": "Service Assurance — illustrative data",
-  "tags": ["simulation", "assurance"],
+  "title": "Service Assurance & SLOs \u2014 NTN Simulation",
+  "tags": [
+    "simulation",
+    "assurance",
+    "slo",
+    "ntn"
+  ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
-  "refresh": "10s",
-  "time": {"from": "now-30m", "to": "now"},
-  "templating": {"list": [{"name": "scenario", "label": "Scenario", "type": "custom", "query": "a,b,loop,rollback", "current": {"text": "a", "value": "a"}, "options": [{"text": "a", "value": "a", "selected": true}, {"text": "b", "value": "b", "selected": false}, {"text": "loop", "value": "loop", "selected": false}, {"text": "rollback", "value": "rollback", "selected": false}]}]},
+  "version": 2,
+  "refresh": "5s",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "scenario",
+        "label": "Scenario",
+        "type": "custom",
+        "query": "a,b,loop,rollback",
+        "current": {
+          "text": "a",
+          "value": "a"
+        },
+        "options": [
+          {
+            "text": "a",
+            "value": "a",
+            "selected": true
+          },
+          {
+            "text": "b",
+            "value": "b",
+            "selected": false
+          },
+          {
+            "text": "loop",
+            "value": "loop",
+            "selected": false
+          },
+          {
+            "text": "rollback",
+            "value": "rollback",
+            "selected": false
+          }
+        ]
+      }
+    ]
+  },
   "panels": [
-    {"id": 1, "type": "text", "title": "Simulation only", "gridPos": {"x": 0, "y": 0, "w": 24, "h": 3}, "options": {"mode": "markdown", "content": "## Simulated telemetry — not production data\nSelect a scenario. Samples are scraped every 10 seconds, so fast playback can skip points. Values are the last event per scenario and remain until restart; multiple viewers share them. Each event also produces an OpenTelemetry trace in the trace collector."}},
-    {"id": 2, "type": "timeseries", "title": "Session / attach success", "gridPos": {"x": 0, "y": 3, "w": 12, "h": 8}, "datasource": {"type": "prometheus", "uid": "assurance-simulation-prometheus"}, "targets": [{"refId": "A", "expr": "100 * oss_assurance_demo_success_ratio{simulated=\"true\",scenario=\"$scenario\"}", "legendFormat": "{{scenario}}"}], "fieldConfig": {"defaults": {"unit": "percent", "min": 90, "max": 100}, "overrides": []}},
-    {"id": 3, "type": "timeseries", "title": "Median uplink latency", "gridPos": {"x": 12, "y": 3, "w": 12, "h": 8}, "datasource": {"type": "prometheus", "uid": "assurance-simulation-prometheus"}, "targets": [{"refId": "A", "expr": "oss_assurance_demo_latency_seconds{simulated=\"true\",scenario=\"$scenario\"}", "legendFormat": "{{scenario}}"}], "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []}},
-    {"id": 4, "type": "timeseries", "title": "Error budget burn (99% target)", "gridPos": {"x": 0, "y": 11, "w": 8, "h": 7}, "datasource": {"type": "prometheus", "uid": "assurance-simulation-prometheus"}, "targets": [{"refId": "A", "expr": "oss_assurance_demo_burn_ratio{simulated=\"true\",scenario=\"$scenario\"}", "legendFormat": "burn ×"}]},
-    {"id": 5, "type": "timeseries", "title": "Affected devices / failed attempts", "description": "Scenario b reports failed session attempts; other scenarios report affected devices.", "gridPos": {"x": 8, "y": 11, "w": 8, "h": 7}, "datasource": {"type": "prometheus", "uid": "assurance-simulation-prometheus"}, "targets": [{"refId": "A", "expr": "oss_assurance_demo_affected{simulated=\"true\",scenario=\"$scenario\"}", "legendFormat": "{{scenario}}"}]},
-    {"id": 6, "type": "timeseries", "title": "Event and alarm state", "description": "Alarm: normal=0, warning=1, critical=2, resolved=3. Event numbers start at 1.", "gridPos": {"x": 16, "y": 11, "w": 8, "h": 7}, "datasource": {"type": "prometheus", "uid": "assurance-simulation-prometheus"}, "targets": [{"refId": "A", "expr": "oss_assurance_demo_step{simulated=\"true\",scenario=\"$scenario\"}", "legendFormat": "event"}, {"refId": "B", "expr": "oss_assurance_demo_alarm_level{simulated=\"true\",scenario=\"$scenario\"}", "legendFormat": "alarm"}]},
-    {"id": 7, "type": "stat", "title": "Time since last replay event", "description": "This sample is retained even after a browser closes; a growing age indicates stale simulation state.", "gridPos": {"x": 0, "y": 18, "w": 8, "h": 5}, "datasource": {"type": "prometheus", "uid": "assurance-simulation-prometheus"}, "targets": [{"refId": "A", "expr": "time() - oss_assurance_demo_last_update_seconds{simulated=\"true\",scenario=\"$scenario\"}", "instant": true}], "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []}}
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Success / Attach %",
+      "description": "Target >= 99.0% (IoT Data Silver) / >= 99.5% (Gold)",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "assurance-simulation-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * oss_assurance_demo_success_ratio{simulated=\"true\",scenario=\"$scenario\"}",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 95
+              },
+              {
+                "color": "yellow",
+                "value": 98.5
+              },
+              {
+                "color": "green",
+                "value": 99
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "SLO Status (99.0%)",
+      "gridPos": {
+        "x": 4,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "assurance-simulation-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "oss_assurance_demo_slo_compliance{simulated=\"true\",scenario=\"$scenario\"}",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "BREACHING",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "MEETING SLO",
+                  "color": "green"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Error Budget Burn",
+      "description": ">=1x Slow Burn \u00b7 >=5x Medium Burn \u00b7 >=10x Fast Burn",
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "assurance-simulation-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "oss_assurance_demo_burn_ratio{simulated=\"true\",scenario=\"$scenario\"}",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 1
+              },
+              {
+                "color": "orange",
+                "value": 5
+              },
+              {
+                "color": "red",
+                "value": 10
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Median Uplink Latency",
+      "description": "Baseline <= 350 ms \u00b7 p99 Gate < 500 ms",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "assurance-simulation-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1000 * oss_assurance_demo_latency_seconds{simulated=\"true\",scenario=\"$scenario\"}",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 360
+              },
+              {
+                "color": "red",
+                "value": 450
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Alarm State",
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "assurance-simulation-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "oss_assurance_demo_alarm_level{simulated=\"true\",scenario=\"$scenario\"}",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "NORMAL",
+                  "color": "blue"
+                },
+                "1": {
+                  "text": "WARNING",
+                  "color": "orange"
+                },
+                "2": {
+                  "text": "CRITICAL",
+                  "color": "red"
+                },
+                "3": {
+                  "text": "RESOLVED",
+                  "color": "green"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 2
+              },
+              {
+                "color": "green",
+                "value": 3
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Projected SLA Credit ($50K MRR)",
+      "description": ">=99.5%: 0% \u00b7 99.0-99.49%: 10% \u00b7 98.0-98.99%: 25% \u00b7 95.0-97.99%: 50% \u00b7 <95%: 100%",
+      "gridPos": {
+        "x": 20,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "assurance-simulation-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "oss_assurance_demo_sla_credit_risk_pct{simulated=\"true\",scenario=\"$scenario\"}",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 10
+              },
+              {
+                "color": "orange",
+                "value": 25
+              },
+              {
+                "color": "red",
+                "value": 50
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Session / Attach Success % vs 99.0% SLO Target",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "assurance-simulation-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * oss_assurance_demo_success_ratio{simulated=\"true\",scenario=\"$scenario\"}",
+          "legendFormat": "{{scenario}} success %"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 90,
+          "max": 100,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "showPoints": "always",
+            "pointSize": 5,
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 99
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Median Uplink Latency (ms) vs 350 ms Baseline",
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "assurance-simulation-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1000 * oss_assurance_demo_latency_seconds{simulated=\"true\",scenario=\"$scenario\"}",
+          "legendFormat": "{{scenario}} latency (ms)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "min": 300,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "showPoints": "always",
+            "pointSize": 5,
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 360
+              },
+              {
+                "color": "red",
+                "value": 450
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Multi-Window Error Budget Burn Rate (1x Slow / 5x Med / 10x Fast)",
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 8,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "assurance-simulation-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "oss_assurance_demo_burn_ratio{simulated=\"true\",scenario=\"$scenario\"}",
+          "legendFormat": "burn rate (x)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 15,
+            "showPoints": "always",
+            "pointSize": 4,
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 1
+              },
+              {
+                "color": "orange",
+                "value": 5
+              },
+              {
+                "color": "red",
+                "value": 10
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Affected Devices / Failed Attempts (500 UE Closed-Loop Cap)",
+      "description": "Scenario b reports failed session attempts; scenarios a, loop, and rollback report affected devices (closed-loop cap = 500).",
+      "gridPos": {
+        "x": 8,
+        "y": 12,
+        "w": 8,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "assurance-simulation-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "oss_assurance_demo_affected{simulated=\"true\",scenario=\"$scenario\"}",
+          "legendFormat": "{{scenario}} affected"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "showPoints": "always",
+            "pointSize": 4,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 500
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Simulation Step, Alarm Level & Burn Alert Flags",
+      "description": "Step (1-8), Alarm (0=Normal, 1=Warn, 2=Crit, 3=Resolved), and Burn-Rate Alert Flags (1x/5x/10x).",
+      "gridPos": {
+        "x": 16,
+        "y": 12,
+        "w": 8,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "assurance-simulation-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "oss_assurance_demo_step{simulated=\"true\",scenario=\"$scenario\"}",
+          "legendFormat": "step"
+        },
+        {
+          "refId": "B",
+          "expr": "oss_assurance_demo_alarm_level{simulated=\"true\",scenario=\"$scenario\"}",
+          "legendFormat": "alarm"
+        },
+        {
+          "refId": "C",
+          "expr": "oss_assurance_demo_slow_burn_alert{simulated=\"true\",scenario=\"$scenario\"}",
+          "legendFormat": "slow_burn (>=1x)"
+        },
+        {
+          "refId": "D",
+          "expr": "oss_assurance_demo_medium_burn_alert{simulated=\"true\",scenario=\"$scenario\"}",
+          "legendFormat": "med_burn (>=5x)"
+        },
+        {
+          "refId": "E",
+          "expr": "oss_assurance_demo_fast_burn_alert{simulated=\"true\",scenario=\"$scenario\"}",
+          "legendFormat": "fast_burn (>=10x)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "showPoints": "always",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 13,
+      "type": "table",
+      "title": "All Scenarios Live Comparison",
+      "gridPos": {
+        "x": 0,
+        "y": 19,
+        "w": 16,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "assurance-simulation-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * oss_assurance_demo_success_ratio{simulated=\"true\"}",
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "B",
+          "expr": "oss_assurance_demo_burn_ratio{simulated=\"true\"}",
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "C",
+          "expr": "1000 * oss_assurance_demo_latency_seconds{simulated=\"true\"}",
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "D",
+          "expr": "oss_assurance_demo_affected{simulated=\"true\"}",
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "E",
+          "expr": "oss_assurance_demo_step{simulated=\"true\"}",
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "seriesToColumns",
+          "options": {
+            "byField": "scenario"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Time 1": true,
+              "Time 2": true,
+              "Time 3": true,
+              "Time 4": true,
+              "Time 5": true,
+              "__name__ 1": true,
+              "__name__ 2": true,
+              "__name__ 3": true,
+              "__name__ 4": true,
+              "__name__ 5": true,
+              "instance 1": true,
+              "instance 2": true,
+              "instance 3": true,
+              "instance 4": true,
+              "instance 5": true,
+              "job 1": true,
+              "job 2": true,
+              "job 3": true,
+              "job 4": true,
+              "job 5": true,
+              "simulated 1": true,
+              "simulated 2": true,
+              "simulated 3": true,
+              "simulated 4": true,
+              "simulated 5": true
+            },
+            "renameByName": {
+              "scenario": "Scenario",
+              "Value #A": "Success %",
+              "Value #B": "Burn (x)",
+              "Value #C": "Latency (ms)",
+              "Value #D": "Affected",
+              "Value #E": "Step"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "type": "stat",
+      "title": "Telemetry Freshness & Total Events Pushed",
+      "gridPos": {
+        "x": 16,
+        "y": 19,
+        "w": 8,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "assurance-simulation-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "time() - oss_assurance_demo_last_update_seconds{simulated=\"true\",scenario=\"$scenario\"}",
+          "instant": true,
+          "legendFormat": "Age (s)"
+        },
+        {
+          "refId": "B",
+          "expr": "oss_assurance_demo_events_total{simulated=\"true\",scenario=\"$scenario\"}",
+          "instant": true,
+          "legendFormat": "Events Pushed"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    }
   ]
 }

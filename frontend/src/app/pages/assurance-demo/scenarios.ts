@@ -33,6 +33,7 @@ export interface Scenario {
   label: string;
   name: string;
   subtitle: string;
+  kpiPillar: string;
   metric: string;
   target: string;
   baseline: string;
@@ -47,8 +48,9 @@ export interface Scenario {
 export const scenarios: Scenario[] = [
   {
     id: 'a', label: '01 / INCIDENT A', name: 'Active, but not attached',
-    subtitle: 'A successful activation response is not proof of network connectivity.',
-    metric: 'Batch attach success', target: 'Illustrative target ≥ 99%', baseline: '1,000 activated devices',
+    subtitle: 'Accessibility failure: a successful provisioning response is not proof of NAS attach.',
+    kpiPillar: 'Accessibility (NAS Attach & PDU Setup)',
+    metric: 'Accessibility · Batch attach %', target: 'Illustrative target ≥ 99%', baseline: '1,000 activated devices',
     location: 'Partner A · mixed regions', layers: ['OSS', 'Subscriber core', 'SIM / policy', 'Partner', 'Device'],
     context: 'Confirmed RCA: 80 subscriber records stayed pending HSS/UDM synchronization after the activation API returned 200 OK. OSS, SIM/eSIM, subscriber MSISDN/IMSI binding, and policy/NIDD were systematically ruled out before batch-scoped remediation.',
     actionsTaken: [
@@ -66,7 +68,7 @@ export const scenarios: Scenario[] = [
         time: 'T − 24h', phase: 'BASELINE', title: 'Reference batch healthy',
         description: 'Previous 1,000-device batch completed activation and attached cleanly across regions.',
         action: 'Record order, activation operation, and batch correlation IDs as reference.',
-        success: 100, latency: 350, affected: 0, alarm: 'No alarm',
+        success: 100, latency: 340, affected: 0, alarm: 'No alarm',
         alarmDetail: 'Reference batch attached at 100% (1,000 / 1,000).',
         severity: 'normal', focus: 0,
         evidence: [
@@ -83,44 +85,44 @@ export const scenarios: Scenario[] = [
       {
         time: 'T + 00m', phase: 'DETECT', title: 'Partner reports 8% offline',
         description: '80 of 1,000 devices activated yesterday show ACTIVE in the portal but cannot attach. No alarms fired.',
-        action: 'Declare an incident, scope the affected batch, and verify why monitoring stayed green.',
-        success: 92, latency: 350, affected: 80, alarm: 'Partner-reported incident',
-        alarmDetail: 'Activation API 200 rate was 100%, masking the 8% post-activation attach gap.',
+        action: 'Inspect Grafana activation vs post-attach panel, Loki (oss.provisioning_gw vs AMF), Tempo traces, and Ephemeris DB.',
+        success: 92.0, latency: 355, affected: 80, alarm: 'Partner-reported incident',
+        alarmDetail: 'Provisioning GW logs 200 OK while AMF logs ATTACH_FAILED / IMSI_MISSING; Tempo span ends at Provisioning GW.',
         severity: 'critical', focus: 3,
         evidence: [
-          'Activation API logs: 1,000 / 1,000 returned 200 OK',
-          'Observed attach success: 92.0% (920 / 1,000)',
-          'Alarms fired: 0 (no post-activation attach SLI)'
+          'Grafana Ops Console: 100% OSS ACTIVE diverges from 92% live NAS attach',
+          'Loki / Tempo: Provisioning GW 200 OK with no downstream UDM/HSS/UPF child span; AMF logs ATTACH_FAILED / IMSI_MISSING',
+          'Alarms fired: 0 (no post-activation attach SLI; Ephemeris DB confirms no planned coverage gap)'
         ],
         ops: {
           label: 'DETECT',
-          source: 'UDM (TS 29.503 Nudm_UECM) · Partner A escalation',
-          command: 'curl -sS "$UDM_URL/nudm-uecm/v1/imsi-<IMSI>/registrations/amf-3gpp-access"'
+          source: 'PromQL (nas_attach_success_total vs activation_completed_total) · UDM Nudm_UECM',
+          command: 'curl -sS "$PROM_URL/api/v1/query" --data-urlencode \'query=1 - (sum(rate(nas_attach_success_total[15m])) / sum(rate(nas_attach_attempts_total[15m])))\' && curl -sS "$UDM_URL/nudm-uecm/v1/imsi-<IMSI>/registrations/amf-3gpp-access"'
         }
       },
       {
         time: 'T + 15m', phase: 'OSS', title: 'Rule out OSS order drop',
         description: 'Audit TMF641 completed orders, transactional outbox, Kafka DLQ, and reconciliation runs.',
-        action: 'Verify every order reached the core stub and check for skipped reconciliation.',
-        success: 92, latency: 350, affected: 80, alarm: 'OSS ruled out',
+        action: 'Verify every order reached the Provisioning GW / core and check for skipped reconciliation.',
+        success: 91.8, latency: 362, affected: 82, alarm: 'OSS ruled out',
         alarmDetail: 'All 1,000 orders accepted; failure occurred downstream of API 200 OK.',
         severity: 'warning', focus: 0,
         evidence: [
-          'TMF641 orders completed: 1,000 / 1,000; DLQ: 0',
-          'Outbox lag: 0 pending events',
+          'Consider OSS if: time() - reconciliation_last_success_timestamp_seconds > 3600 or 0 activation_operation rows',
+          'Rule out OSS: Recon ran <1h ago (0 drift), TMF641 1,000/1,000 completed, DLQ = 0, all orders have operation_id',
           'Gap found: no scheduled attach-verify SLI or drift alert'
         ],
         ops: {
           label: 'CHECK OSS',
-          source: 'OSS TMF641 Order Ledger · Reconciliation API',
-          command: 'curl -sS "$OSS_URL/service-orders?status=completed" && curl -sS "$OSS_URL/reconciliation/history?only_fixed=false"'
+          source: 'OSS TMF641 Order Ledger · Reconciliation PromQL',
+          command: 'curl -sS "$PROM_URL/api/v1/query" --data-urlencode \'query=time() - reconciliation_last_success_timestamp_seconds > 3600\' && curl -sS "$OSS_URL/reconciliation/history?only_fixed=false"'
         }
       },
       {
         time: 'T + 30m', phase: 'SIM/eSIM', title: 'Rule out SIM/eSIM profile',
         description: 'Check SM-DP+ / SMPS lifecycle state, NTN-enablement flag, and IMSI/Ki/OPc delivery timestamps.',
         action: 'Verify the 80 failures do not cluster on one eSIM vendor, batch, or parked profile.',
-        success: 92, latency: 350, affected: 80, alarm: 'SIM/eSIM ruled out',
+        success: 91.5, latency: 370, affected: 85, alarm: 'SIM/eSIM ruled out',
         alarmDetail: 'All 80 profiles are active, NTN-enabled, and match partner ICCID/EID.',
         severity: 'warning', focus: 2,
         evidence: [
@@ -138,7 +140,7 @@ export const scenarios: Scenario[] = [
         time: 'T + 45m', phase: 'DEVICE', title: 'Check MSISDN, GNSS & NAS cause',
         description: 'Validate subscriber IMSI/MSISDN binding in UDM, confirm GNSS fix and SIB31/32 decode, and inspect modem reject codes.',
         action: 'Rule out indoor/sky-view radio errors and capture exact EMM/ESM NAS cause.',
-        success: 92, latency: 350, affected: 80, alarm: 'EMM Cause 7 observed',
+        success: 91.2, latency: 378, affected: 88, alarm: 'EMM Cause 7 observed',
         alarmDetail: 'Handsets pass GNSS/RF checks and MSISDN/IMSI bindings match, but core returns EPS services not allowed.',
         severity: 'critical', focus: 4,
         evidence: [
@@ -156,7 +158,7 @@ export const scenarios: Scenario[] = [
         time: 'T + 60m', phase: 'POLICY', title: 'Rule out APN / NIDD / S8',
         description: 'Compare ordered apnName/dataMode against UDM sm-data, SCEF NIDD bindings, and S8 roaming agreement.',
         action: 'Rule out ESM Cause 27/33 (wrong APN/PDN type) and roaming bearer blocks.',
-        success: 92, latency: 350, affected: 80, alarm: 'Policy ruled out',
+        success: 91.6, latency: 368, affected: 84, alarm: 'Policy ruled out',
         alarmDetail: 'Expected NIDD APN (oss.iot.nidd) and S8 roaming profile are correctly defined.',
         severity: 'warning', focus: 2,
         evidence: [
@@ -174,13 +176,13 @@ export const scenarios: Scenario[] = [
         time: 'T + 75m', phase: 'RCA', title: 'Confirm HSS/UDM sync gap',
         description: 'Direct query confirms the 80 subscriber records are missing/unsynced in HSS/UDM (S6a / Nudm_SDM).',
         action: 'Lock RCA to the 80 affected IMSIs; prepare targeted idempotent resync.',
-        success: 92, latency: 350, affected: 80, alarm: 'RCA confirmed: HSS/UDM',
+        success: 92.0, latency: 360, affected: 80, alarm: 'RCA confirmed: HSS/UDM',
         alarmDetail: '80 records missing am-data despite portal ACTIVE state — causes EMM Cause 7.',
         severity: 'critical', focus: 1,
         evidence: [
-          'UDM Nudm_SDM am-data: 404 / unsynced for all 80 IMSIs',
-          'AMF UE context: absent (rejected on S6a / N8 auth)',
-          'Root cause: async core commit not verified before marking ACTIVE'
+          'Consider HSS/UDM if: max by(region)(udm_hss_sync_pending_records) > 0 & AMF logs EMM Cause 7',
+          'UDM Nudm_SDM am-data: 404 / unsynced for all 80 IMSIs (AMF UE context absent)',
+          'Root cause: async core commit not verified before marking ACTIVE (rule out only when pending == 0)'
         ],
         ops: {
           label: 'CONFIRM RCA',
@@ -192,13 +194,13 @@ export const scenarios: Scenario[] = [
         time: 'T + 2h', phase: 'REMEDIATE', title: 'Resync, verify & prevent',
         description: 'Idempotently re-sync only the 80 records to UDM/HSS, run OSS reconciliation, and verify attach recovery.',
         action: 'Close after 1,000/1,000 attach verified; deploy post-activation attach SLI + batch alert.',
-        success: 100, latency: 350, affected: 0, alarm: 'Resolved & verified',
+        success: 100, latency: 345, affected: 0, alarm: 'Resolved & verified',
         alarmDetail: '1,000 / 1,000 devices attached; attach-verify SLI alert enabled to prevent recurrence.',
         severity: 'resolved', focus: 1,
         evidence: [
-          'Re-synced: 80 affected records (idempotent PUT; 920 untouched)',
-          'Verified: 1,000 / 1,000 registered in Nudm_UECM (amfInstanceId present)',
-          'Prevention: batch attach SLI (≥99% in 2h) + scheduled drift alert'
+          'Re-synced: 80 affected records (idempotent PUT; 920 untouched) — udm_hss_sync_pending_records == 0',
+          'Resolution Gate: 100 canary activations VERIFIED, batch nas_attach_success_rate >= 98% (15m), recon drift = 0%',
+          'Prevention: Two-stage state (CONFIGURED -> VERIFIED), 30s attach check worker & strict provisioning contract (MTTD < 5m)'
         ],
         ops: {
           label: 'FIX & VERIFY',
@@ -210,8 +212,9 @@ export const scenarios: Scenario[] = [
   },
   {
     id: 'b', label: '02 / INCIDENT B', name: 'The slow burn',
-    subtitle: 'A regional decline hides beneath a static threshold and healthy infrastructure.',
-    metric: 'PDU session success', target: '30-day SLO ≥ 99.0%', baseline: 'Same beam & pass baseline 99.2%',
+    subtitle: 'Accessibility & Retainability decline hides beneath a static threshold and healthy CPU.',
+    kpiPillar: 'Accessibility & Retainability (PDU Setup & Drops)',
+    metric: 'Accessibility & Retainability %', target: '30-day SLO ≥ 99.0%', baseline: 'Same beam & pass baseline 99.2%',
     location: 'APAC · BEAM-5 · Partner A', layers: ['Satellite / beam', 'Feeder link', 'Gateway', 'vRAN', 'Core', 'Partner'],
     context: 'Illustrative diagnosis: congestion in BEAM-5 during a scheduled pass. Compare beam, feeder link, gateway, vRAN, core and partner evidence; missing SINR or topology data must be marked unknown, not healthy.',
     actionsTaken: [
@@ -230,15 +233,16 @@ export const scenarios: Scenario[] = [
     snapshots: [
       { time: 'DAY 0', phase: 'BASELINE', title: 'A healthy pass window', description: 'BEAM-5 delivers 99.2% session success and 350 ms median uplink latency.', action: 'Establish a per-beam, same-pass historical baseline.', success: 99.2, latency: 350, affected: 80, alarm: 'No alarm', alarmDetail: 'PDU success is above the 99% SLO.', severity: 'normal', focus: 0, evidence: ['10,000 session attempts per observation (illustrative)', 'Pass-aware success baseline: 99.2%', 'Gateway, vRAN, core and interconnect: nominal'], ops: { label: 'BASELINE CHECK', source: 'SMF TS 28.552 PM counters · Prometheus', command: 'curl -sS "$PROM_URL/api/v1/query" --data-urlencode \'query=sum(rate(smf_pdu_session_estab_success_total{beam="BEAM-5"}[1h])) / sum(rate(smf_pdu_session_estab_attempt_total{beam="BEAM-5"}[1h]))\'' } },
       { time: 'DAY 4', phase: 'DEGRADE', title: 'A gradual decline begins', description: 'Success drops to 98.6%; latency rises. The 95% static threshold still passes.', action: 'Compare the same beam and pass window, not the global average.', success: 98.6, latency: 400, affected: 140, alarm: 'Static threshold: silent', alarmDetail: '98.6% is above 95%, but below the 99% SLO.', severity: 'warning', focus: 0, evidence: ['140 failed / 10,000 attempts in this observation', 'Global aggregation masks a regional change', 'Latency and session failures move together'], ops: { label: 'DETECT TREND', source: 'UPF uplink latency histogram · Prometheus', command: 'curl -sS "$PROM_URL/api/v1/query" --data-urlencode \'query=histogram_quantile(0.50, sum by (le) (rate(upf_ul_latency_seconds_bucket{beam="BEAM-5"}[6h])))\'' } },
-      { time: 'DAY 10', phase: 'DETECT', title: 'Burn rate exposes the decline', description: 'Session success reaches 96.5% and median latency reaches 490 ms: 40% above baseline.', action: 'Investigate the 1h and 6h burn windows alongside the pass-aware anomaly.', success: 96.5, latency: 490, affected: 350, alarm: 'Slow-burn alert', alarmDetail: 'Illustrative 1h and 6h error rates are each 3.5%; each burns the 1% budget at 3.5×.', severity: 'critical', focus: 0, evidence: ['350 failed / 10,000 attempts in this observation', 'Static 95% threshold remains silent', 'Slow-burn: 1h & 6h > 1× (companion fast-burn rule: 5m & 1h > 14.4×)'], ops: { label: 'DETECT BURN', source: 'SMF/UPF PM counters (1h/6h burn ratio)', command: 'curl -sS "$PROM_URL/api/v1/query" --data-urlencode \'query=(1 - (sum(rate(smf_pdu_session_estab_success_total{beam="BEAM-5"}[1h])) / sum(rate(smf_pdu_session_estab_attempt_total{beam="BEAM-5"}[1h])))) / 0.01\'' } },
-      { time: 'DAY 10 + 30m', phase: 'LOCALIZE', title: 'Correlate all six layers', description: 'The simulated pass shows beam queue growth while the feeder link, gateway, vRAN, core and partner link remain nominal.', action: 'Request missing SINR and capacity telemetry; validate beam congestion with satellite operations.', success: 96.5, latency: 490, affected: 350, alarm: 'Beam anomaly correlated', alarmDetail: 'A shared symptom narrows the investigation; it is not proof by itself.', severity: 'critical', focus: 0, evidence: ['BEAM-5 pass queue: 2.5× its baseline', 'Feeder link, gateway, vRAN, core, partner interconnect: nominal', 'SINR telemetry: unavailable; satellite team confirmation required'], ops: { label: 'LOCALIZE', source: 'vRAN/gNB beam queue · Satellite ephemeris', command: 'curl -sS "$RAN_RIC_URL/v1/beams/BEAM-5/telemetry?metrics=queue_depth,sinr,utilization"' } },
-      { time: 'DAY 10 + 2h', phase: 'RECOVER', title: 'Relieve congestion and verify', description: 'Operations shifts eligible traffic to available capacity; the next pass returns to baseline.', action: 'Verify session success and latency per partner and pass; review alert precision.', success: 99.2, latency: 350, affected: 80, alarm: 'Recovered on next pass', alarmDetail: 'Recovery is verified against the same-pass baseline.', severity: 'resolved', focus: 0, evidence: ['PDU session success: 99.2%', 'Median uplink latency: 350 ms', 'Partner update: impact, mitigation and next review shared'], ops: { label: 'FIX & VERIFY', source: 'RAN RIC traffic steering · UPF latency', command: 'curl -sS -X POST "$RAN_RIC_URL/v1/beams/BEAM-5/traffic-steering" -H "Content-Type: application/json" -d \'{"targetBeam":"BEAM-6","eligibleSlice":"sst-1-iot","maxRatio":0.35}\'' } }
+      { time: 'DAY 10', phase: 'DETECT', title: 'Burn rate exposes the decline', description: 'Session success reaches 96.5% and median latency reaches 490 ms: 40% above baseline.', action: 'Inspect Grafana 30d beam trend, time-of-day heatmap, and Mimir 6h slow-burn rule (excluding ephemeris gaps).', success: 96.5, latency: 490, affected: 350, alarm: 'Slow-burn alert', alarmDetail: '6h slow-burn rule fires at 1.5x–3.5x budget drain before 30d SLO breaks (excludes ephemeris_planned_gap_active == 1).', severity: 'critical', focus: 0, evidence: ['350 failed / 10,000 attempts in this observation (MTTD cut from 10d to <6h)', 'Static 95% threshold & 24h avg masked 650 ms pass-window spikes', 'Multi-window rules: 5m (10×), 1h (5×), 6h (≥1×) + ephemeris baseline z-score < -2.5σ'], ops: { label: 'DETECT BURN', source: 'Grafana Mimir 6h Slow-Burn PromQL (IoT Data 99.0% SLO)', command: 'curl -sS "$PROM_URL/api/v1/query" --data-urlencode \'query=((1 - (increase(pdu_session_success_total{service_type="IOT_DATA"}[6h]) / increase(pdu_session_attempts_total{service_type="IOT_DATA"}[6h]))) / 0.01 >= 1) and on(region)(ephemeris_planned_gap_active == 0)\'' } },
+      { time: 'DAY 10 + 30m', phase: 'LOCALIZE', title: 'Correlate all six layers', description: 'Tempo trace waterfall & 5-layer NTN PromQL isolate BEAM-5 congestion while GW, vRAN, Core, Policy, and NNI are nominal.', action: 'Apply Consider/Rule-out PromQL across all 5 NTN layers and confirm beam congestion with satellite ops.', success: 95.8, latency: 515, affected: 420, alarm: 'Beam anomaly correlated', alarmDetail: 'Consider Satellite/Beam RF (SINR <8 dB, queue drops >50); rule out GW (<0.1% loss), Core (UPF q <200), PCF (<100 ms), NNI (<150 ms).', severity: 'critical', focus: 0, evidence: ['Consider Beam RF: sat_beam_sinr_db < 8 or queue_drops > 50 (2.5× baseline, z-score <-2.5σ)', 'Rule out GW/Core/PCF/NNI: TWAMP loss <0.1%, UPF queue p95 <200, PCF p99 <100 ms, NNI RTT <150 ms', 'SINR telemetry: unavailable; satellite ops confirmation required before steering'], ops: { label: 'LOCALIZE', source: 'Grafana Tempo Waterfall · 5-Layer NTN PromQL', command: 'curl -sS "$PROM_URL/api/v1/query" --data-urlencode \'query=avg by(beam_id)(sat_beam_sinr_db) < 8 or increase(sat_beam_queue_drops_total[1h]) > 50\'' } },
+      { time: 'DAY 10 + 2h', phase: 'RECOVER', title: 'Relieve congestion and verify', description: 'Operations shifts eligible traffic to BEAM-6; the next pass windows return to baseline.', action: 'Verify Resolution Gate: 6h burn <1.0×, p99 uplink latency <500 ms over next 2 passes, IoT PDU success ≥99.0%.', success: 99.3, latency: 345, affected: 70, alarm: 'Recovered on next pass', alarmDetail: 'Resolution Gate passed: 6h burn <1.0×, p99 <500 ms for 2 passes, PDU success ≥99.0% with 0 rollbacks.', severity: 'resolved', focus: 0, evidence: ['PDU session success: 99.2% (≥99.0% gate) · Median latency: 350 ms (p99 <500 ms)', '6h burn rate <1.0× · >60% of 30d error budget preserved', 'Partner update: impact, mitigation and next review shared'], ops: { label: 'FIX & VERIFY', source: 'Closed-Loop Beam Steering · UPF Latency', command: 'curl -sS -X POST "$RAN_RIC_URL/v1/beams/BEAM-5/traffic-steering" -H "Content-Type: application/json" -d \'{"targetBeam":"BEAM-6","eligibleSlice":"sst-1-iot","maxRatio":0.35}\'' } }
     ]
   },
   {
     id: 'loop', label: '03 / CLOSED LOOP', name: 'Guarded beam failover',
-    subtitle: 'Detect, diagnose, limit the blast radius and verify before closing.',
-    metric: 'PDU session success', target: '30-day SLO ≥ 99.0%', baseline: '250 devices in eligible batch',
+    subtitle: 'Mobility & Retainability: detect, diagnose, steer beam within blast cap, and verify.',
+    kpiPillar: 'Mobility & Retainability (Beam Steering & Retention)',
+    metric: 'Mobility & Retainability %', target: '30-day SLO ≥ 99.0%', baseline: '250 devices in eligible batch',
     location: 'APAC · BEAM-5 · Partner A', layers: ['Beam-5', 'Gateway', 'vRAN', 'Core', 'Partner'],
     context: 'Illustrative failover only: 250 devices are within a 500-device cap, one action per beam per hour, and a healthy backup is required. Larger impact or low confidence requires human approval.',
     actionsTaken: [
@@ -255,15 +259,16 @@ export const scenarios: Scenario[] = [
     },
     snapshots: [
       { time: 'T + 00m', phase: 'DETECT', title: 'Timeouts rise during a pass', description: 'PDU success drops to 96.5% for the affected beam.', action: 'Open a beam-scoped incident and correlate the sustained error rate.', success: 96.5, latency: 490, affected: 250, alarm: 'Beam timeout spike', alarmDetail: 'Illustrative 3.5% errors against a 1% SLO budget = 3.5× burn.', severity: 'critical', focus: 0, evidence: ['Affected batch: 250 devices', 'Scope: BEAM-5, APAC, Partner A', 'Pass schedule: active; impact is not an expected coverage gap'], ops: { label: 'DETECT', source: 'SMF PDU timeout counters (TS 28.552)', command: 'curl -sS "$PROM_URL/api/v1/query" --data-urlencode \'query=1 - (sum(rate(smf_pdu_session_estab_success_total{beam="BEAM-5"}[5m])) / sum(rate(smf_pdu_session_estab_attempt_total{beam="BEAM-5"}[5m])))\'' } },
-      { time: 'T + 05m', phase: 'DIAGNOSE', title: 'Check dependencies and guardrails', description: 'The simulation identifies an unhealthy beam path and a healthy eligible backup.', action: 'Check capacity, topology freshness, action rate and blast-radius cap before proceeding.', success: 96.5, latency: 490, affected: 250, alarm: 'Remediation eligible', alarmDetail: '250 ≤ 500 devices; backup healthy; no action in the past hour.', severity: 'warning', focus: 1, evidence: ['Confidence 0.85 (min 0.60, weighted NTN sum): SMF + UPF + gNB beam queue agree (+0.25) + Gateway/vRAN/5GC/interconnect healthy (+0.20) + ephemeris & SINR telemetry fresh (+0.15) + 250 UE batch sustained 1h/6h (+0.12) + active satellite pass (+0.08) + prior BEAM-6 failover success (+0.05)', 'Blast-radius cap: 250 ≤ 500 UEs (safe to automate)', 'Rate limit: 1 action per beam per hour · backup BEAM-6 capacity verified'], ops: { label: 'PRECHECK', source: 'Gateway beam-health & capacity API', command: 'curl -sS "$GATEWAY_URL/v1/beams/BEAM-5/health" && curl -sS "$GATEWAY_URL/v1/beams/BEAM-6/capacity"' } },
-      { time: 'T + 06m', phase: 'REMEDIATE', title: 'Simulate a bounded failover', description: 'The eligible batch is moved to the backup path in the simulation.', action: 'Record the decision, previous route and operator-visible audit event.', success: 98, latency: 420, affected: 100, alarm: 'Verification pending', alarmDetail: 'A successful command is not yet a recovered service.', severity: 'warning', focus: 1, evidence: ['Action: simulated backup-path failover', 'Rollback point: previous route recorded', 'Audit: actor, scope, decision, time and correlation ID'], ops: { label: 'FIX / FAILOVER', source: 'Gateway failover controller', command: 'curl -sS -X POST "$GATEWAY_URL/v1/failover" -H "Content-Type: application/json" -d \'{"sourceBeam":"BEAM-5","targetBeam":"BEAM-6","maxDevices":250,"rollbackToken":"rb-beam5-001"}\'' } },
-      { time: 'T + 10m', phase: 'VERIFY', title: 'Recovery confirmed', description: 'The next observation returns to the same-pass baseline.', action: 'Close the loop, notify the partner and retain the audit trail.', success: 99.2, latency: 350, affected: 0, alarm: 'Resolved after verification', alarmDetail: 'Success and latency returned to baseline.', severity: 'resolved', focus: 4, evidence: ['PDU success: 99.2%; median latency: 350 ms', 'Partner update: mitigation and verified recovery', 'Audit outcome: successful simulated failover'], ops: { label: 'VERIFY', source: 'SMF PDU success ratio on BEAM-6', command: 'curl -sS "$PROM_URL/api/v1/query" --data-urlencode \'query=sum(rate(smf_pdu_session_estab_success_total{beam="BEAM-6"}[5m])) / sum(rate(smf_pdu_session_estab_attempt_total{beam="BEAM-6"}[5m]))\'' } }
+      { time: 'T + 05m', phase: 'DIAGNOSE', title: 'Check dependencies and guardrails', description: 'The simulation identifies an unhealthy beam path and a healthy eligible backup.', action: 'Check capacity, topology freshness, action rate and blast-radius cap before proceeding.', success: 95.9, latency: 510, affected: 275, alarm: 'Remediation eligible', alarmDetail: '250 ≤ 500 devices; backup healthy; no action in the past hour.', severity: 'warning', focus: 1, evidence: ['Confidence 0.85 (min 0.60, weighted NTN sum): SMF + UPF + gNB beam queue agree (+0.25) + Gateway/vRAN/5GC/interconnect healthy (+0.20) + ephemeris & SINR telemetry fresh (+0.15) + 250 UE batch sustained 1h/6h (+0.12) + active satellite pass (+0.08) + prior BEAM-6 failover success (+0.05)', 'Blast-radius cap: 250 ≤ 500 UEs (safe to automate)', 'Rate limit: 1 action per beam per hour · backup BEAM-6 capacity verified'], ops: { label: 'PRECHECK', source: 'Gateway beam-health & capacity API', command: 'curl -sS "$GATEWAY_URL/v1/beams/BEAM-5/health" && curl -sS "$GATEWAY_URL/v1/beams/BEAM-6/capacity"' } },
+      { time: 'T + 06m', phase: 'REMEDIATE', title: 'Simulate a bounded failover', description: 'The eligible batch is moved to the backup path in the simulation.', action: 'Record the decision, previous route and operator-visible audit event.', success: 98.2, latency: 410, affected: 90, alarm: 'Verification pending', alarmDetail: 'A successful command is not yet a recovered service.', severity: 'warning', focus: 1, evidence: ['Action: simulated backup-path failover', 'Rollback point: previous route recorded', 'Audit: actor, scope, decision, time and correlation ID'], ops: { label: 'FIX / FAILOVER', source: 'Gateway failover controller', command: 'curl -sS -X POST "$GATEWAY_URL/v1/failover" -H "Content-Type: application/json" -d \'{"sourceBeam":"BEAM-5","targetBeam":"BEAM-6","maxDevices":250,"rollbackToken":"rb-beam5-001"}\'' } },
+      { time: 'T + 10m', phase: 'VERIFY (4m)', title: 'Recovery confirmed', description: '4-minute post-change verification confirms BEAM-6 SLI meets >=99.0% target.', action: 'Close the loop, notify Partner A, and save the immutable audit log.', success: 99.4, latency: 345, affected: 0, alarm: 'Resolved after 4m verify', alarmDetail: 'BEAM-6 SLI 99.2% (>=99.0%) and 350 ms restored.', severity: 'resolved', focus: 4, evidence: ['4m Verify: BEAM-6 PDU success 99.2% (>=99.0%); median latency 350 ms', 'Partner update: mitigation and verified recovery sent', 'Audit Log: Actor · BEAM-5->BEAM-6 · 250 UEs · Score 0.85 · Token rb-beam5-001'], ops: { label: 'VERIFY', source: 'SMF PDU success ratio on BEAM-6', command: 'curl -sS "$PROM_URL/api/v1/query" --data-urlencode \'query=sum(rate(smf_pdu_session_estab_success_total{beam="BEAM-6"}[5m])) / sum(rate(smf_pdu_session_estab_attempt_total{beam="BEAM-6"}[5m]))\'' } }
     ]
   },
   {
     id: 'rollback', label: '04 / ROLLBACK', name: 'When recovery fails',
-    subtitle: 'The safe path when a remediation does not restore service.',
-    metric: 'PDU session success', target: '30-day SLO ≥ 99.0%', baseline: '250 devices in eligible batch',
+    subtitle: 'Mobility & Retainability: safe rollback when beam steering does not restore retention.',
+    kpiPillar: 'Mobility & Retainability (Failover Rollback)',
+    metric: 'Mobility & Retainability %', target: '30-day SLO ≥ 99.0%', baseline: '250 devices in eligible batch',
     location: 'APAC · BEAM-5 · Partner A', layers: ['Beam-5', 'Gateway', 'vRAN', 'Core', 'Partner'],
     context: 'This alternate outcome demonstrates verification failure and rollback, not a separate real incident. The incident remains open for human investigation.',
     actionsTaken: [
@@ -279,10 +284,10 @@ export const scenarios: Scenario[] = [
       verifyCommand: 'curl -sS "$GATEWAY_URL/v1/beams/BEAM-5/status" # confirm prior route restored & incident stays open'
     },
     snapshots: [
-      { time: 'T + 00m', phase: 'DETECT', title: 'Beam timeout alert fires', description: 'The same beam-scoped batch experiences degraded session success.', action: 'Start a scoped diagnostic and check backup capacity.', success: 96.5, latency: 490, affected: 250, alarm: 'Beam timeout spike', alarmDetail: '250 devices in the eligible batch.', severity: 'critical', focus: 0, evidence: ['BEAM-5 success: 96.5%', 'Batch: 250 devices; cap: 500', 'Human escalation remains available at every step'], ops: { label: 'DETECT', source: 'SMF PDU timeout counters (TS 28.552)', command: 'curl -sS "$GATEWAY_URL/v1/beams/BEAM-5/health"' } },
-      { time: 'T + 05m', phase: 'REMEDIATE', title: 'Simulate guarded failover', description: 'Prechecks pass and the batch is moved to a backup path.', action: 'Save the previous route and start the verification window.', success: 96.5, latency: 490, affected: 250, alarm: 'Verification pending', alarmDetail: 'The simulated action is recorded, not assumed successful.', severity: 'warning', focus: 1, evidence: ['Backup health and capacity: passed precheck', 'Prior route saved for rollback', 'Action logged with affected batch and correlation ID'], ops: { label: 'FAILOVER ATTEMPT', source: 'Gateway failover controller', command: 'curl -sS -X POST "$GATEWAY_URL/v1/failover" -H "Content-Type: application/json" -d \'{"sourceBeam":"BEAM-5","targetBeam":"BEAM-6","maxDevices":250,"rollbackToken":"rb-beam5-001"}\'' } },
-      { time: 'T + 10m', phase: 'ROLL BACK', title: 'Verification fails', description: 'The backup path does not improve the customer-facing SLI.', action: 'Restore the previous route, stop automatic retries and page the on-call engineer.', success: 96.4, latency: 500, affected: 250, alarm: 'Rollback and escalation', alarmDetail: 'Incident remains open; rollback is not a service recovery.', severity: 'critical', focus: 1, evidence: ['PDU success: 96.4% after simulated action', 'Previous route restored; rate limit blocks repeated action', 'Partner notified that investigation continues'], ops: { label: 'ROLLBACK', source: 'Gateway failover controller · post-change SLI', command: 'curl -sS -X POST "$GATEWAY_URL/v1/failover/rb-beam5-001/rollback" -H "Content-Type: application/json" -d \'{"reason":"post_change_sli_degraded","freezeAutoRetrySeconds":3600}\'' } },
-      { time: 'T + 15m', phase: 'ESCALATE', title: 'Human investigation continues', description: 'The service remains degraded after rollback; no automated success is claimed.', action: 'Hand off evidence to satellite and network teams; continue partner updates.', success: 96.5, latency: 490, affected: 250, alarm: 'Open · human investigation', alarmDetail: 'Await a verified fix and a healthy pass before closure.', severity: 'critical', focus: 0, evidence: ['Audit outcome: verification failed; rollback completed', 'Investigate beam, gateway, vRAN, core and partner interconnect', 'SLA impact remains provisional until the reporting window closes'], ops: { label: 'VERIFY ROLLBACK', source: 'Gateway beam status · Alertmanager', command: 'curl -sS "$GATEWAY_URL/v1/beams/BEAM-5/status" # confirm prior route restored & incident stays open' } }
+      { time: 'T + 00m', phase: 'DETECT', title: 'Beam timeout alert fires', description: 'The same beam-scoped batch experiences degraded session success.', action: 'Start a scoped diagnostic and check backup capacity.', success: 96.8, latency: 480, affected: 230, alarm: 'Beam timeout spike', alarmDetail: '250 devices in the eligible batch.', severity: 'critical', focus: 0, evidence: ['BEAM-5 success: 96.5%', 'Batch: 250 devices; cap: 500', 'Human escalation remains available at every step'], ops: { label: 'DETECT', source: 'SMF PDU timeout counters (TS 28.552)', command: 'curl -sS "$GATEWAY_URL/v1/beams/BEAM-5/health"' } },
+      { time: 'T + 05m', phase: 'REMEDIATE', title: 'Simulate guarded failover', description: 'Prechecks pass and the batch is moved to a backup path.', action: 'Save the previous route and start the verification window.', success: 96.5, latency: 495, affected: 250, alarm: 'Verification pending', alarmDetail: 'The simulated action is recorded, not assumed successful.', severity: 'warning', focus: 1, evidence: ['Backup health and capacity: passed precheck', 'Prior route saved for rollback', 'Action logged with affected batch and correlation ID'], ops: { label: 'FAILOVER ATTEMPT', source: 'Gateway failover controller', command: 'curl -sS -X POST "$GATEWAY_URL/v1/failover" -H "Content-Type: application/json" -d \'{"sourceBeam":"BEAM-5","targetBeam":"BEAM-6","maxDevices":250,"rollbackToken":"rb-beam5-001"}\'' } },
+      { time: 'T + 10m', phase: 'ROLL BACK', title: 'Verification fails', description: 'The backup path does not improve the customer-facing SLI.', action: 'Restore the previous route, stop automatic retries and page the on-call engineer.', success: 95.4, latency: 530, affected: 310, alarm: 'Rollback and escalation', alarmDetail: 'Incident remains open; rollback is not a service recovery.', severity: 'critical', focus: 1, evidence: ['PDU success: 96.4% after simulated action', 'Previous route restored; rate limit blocks repeated action', 'Partner notified that investigation continues'], ops: { label: 'ROLLBACK', source: 'Gateway failover controller · post-change SLI', command: 'curl -sS -X POST "$GATEWAY_URL/v1/failover/rb-beam5-001/rollback" -H "Content-Type: application/json" -d \'{"reason":"post_change_sli_degraded","freezeAutoRetrySeconds":3600}\'' } },
+      { time: 'T + 15m', phase: 'ESCALATE', title: 'Human investigation continues', description: 'The service remains degraded after rollback; no automated success is claimed.', action: 'Hand off evidence to satellite and network teams; continue partner updates.', success: 96.2, latency: 505, affected: 265, alarm: 'Open · human investigation', alarmDetail: 'Await a verified fix and a healthy pass before closure.', severity: 'critical', focus: 0, evidence: ['Audit outcome: verification failed; rollback completed', 'Investigate beam, gateway, vRAN, core and partner interconnect', 'SLA impact remains provisional until the reporting window closes'], ops: { label: 'VERIFY ROLLBACK', source: 'Gateway beam status · Alertmanager', command: 'curl -sS "$GATEWAY_URL/v1/beams/BEAM-5/status" # confirm prior route restored & incident stays open' } }
     ]
   }
 ];
