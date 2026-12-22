@@ -60,7 +60,10 @@ chmod 700 ".local-secrets"
 gen_secret() {
   local target="$1"
   local mode="$2"
-  if [ ! -s "$target" ]; then
+  if [ -d "$target" ]; then
+    rmdir "$target"
+  fi
+  if [ ! -f "$target" ] || [ ! -s "$target" ]; then
     python3 -c "import secrets; print(secrets.token_hex(32), end='')" > "$target"
     chmod "$mode" "$target"
     echo "  [created] $target"

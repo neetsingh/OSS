@@ -21,6 +21,35 @@ services:
     networks:
       - oss-network
 
+  # Bootstrap local JWT signing key if missing (shared by backend and inventory-api)
+  secrets-init:
+    logging: *oss-logging
+    image: python:3.12-slim
+    container_name: oss-secrets-init
+    volumes:
+      - ./.local-secrets:/run/secrets
+    command:
+      - python3
+      - -c
+      - |
+        import os, secrets
+        from pathlib import Path
+
+        key_file = Path("/run/secrets/jwt-signing-key")
+        if key_file.is_dir():
+            key_file.rmdir()
+        if not key_file.exists() or len(key_file.read_text(encoding="utf-8").strip().encode("utf-8")) < 32:
+            tmp_file = key_file.with_suffix(".tmp")
+            fd = os.open(tmp_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(secrets.token_hex(32))
+            os.replace(tmp_file, key_file)
+            print(f"Generated JWT signing key at {key_file}")
+        else:
+            print(f"Using existing JWT signing key at {key_file}")
+    networks:
+      - oss-network
+
   # PostgreSQL Database (accessible locally on port 5436)
   postgres:
     logging: *oss-logging
@@ -266,14 +295,16 @@ services:
 
       # Browser access for the local Compose frontend; override for other origins.
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS-http://localhost:${FRONTEND_PORT:-4200},http://127.0.0.1:${FRONTEND_PORT:-4200}}
-      OSS_JWT_SECRET_FILE: /run/secrets/oss_jwt_signing_key
+      OSS_JWT_SECRET_FILE: /run/secrets/jwt-signing-key
     
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
       - ./backend:/app/backend
-      - ./.local-secrets/jwt-signing-key:/run/secrets/oss_jwt_signing_key:ro
+      - ./.local-secrets:/run/secrets:ro
     depends_on:
+      secrets-init:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       kafka:
@@ -336,10 +367,10 @@ services:
     environment:
       <<: *order-workflow-env
       OTEL_SERVICE_NAME: oss-inventory
-      OSS_JWT_SECRET_FILE: /run/secrets/oss_jwt_signing_key
+      OSS_JWT_SECRET_FILE: /run/secrets/jwt-signing-key
     volumes:
       - ./backend:/app/backend
-      - ./.local-secrets/jwt-signing-key:/run/secrets/oss_jwt_signing_key:ro
+      - ./.local-secrets:/run/secrets:ro
     command: ["python3", "-m", "uvicorn", "backend.inventory.api:app", "--host", "0.0.0.0", "--port", "8003"]
     healthcheck:
       test: ["CMD", "python3", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8003/health', timeout=2).read()"]
@@ -347,6 +378,8 @@ services:
       timeout: 3s
       retries: 10
     depends_on:
+      secrets-init:
+        condition: service_completed_successfully
       db-migrate:
         condition: service_completed_successfully
     networks:

@@ -76,9 +76,17 @@ def headers(token):
     return {"Authorization": f"Bearer {token}"}
 
 
-def test_missing_or_short_signing_key_fails_closed(monkeypatch):
+def test_missing_or_short_signing_key_fails_closed(monkeypatch, tmp_path):
     monkeypatch.delenv("OSS_JWT_SECRET_FILE", raising=False)
     monkeypatch.setenv("OSS_JWT_SECRET", "too-short")
+    with pytest.raises(RuntimeError):
+        signing_key()
+
+    monkeypatch.setenv("OSS_JWT_SECRET_FILE", str(tmp_path))
+    with pytest.raises(RuntimeError):
+        signing_key()
+
+    monkeypatch.setenv("OSS_JWT_SECRET_FILE", str(tmp_path / "missing-key"))
     with pytest.raises(RuntimeError):
         signing_key()
 

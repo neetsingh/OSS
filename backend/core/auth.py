@@ -37,7 +37,10 @@ def _load_secret(env_var: str, file_env_var: str, error_message: str) -> str:
     secret = os.getenv(env_var, "")
     path = os.getenv(file_env_var)
     if path:
-        secret = Path(path).read_text(encoding="utf-8").strip()
+        secret_path = Path(path)
+        if not secret_path.is_file():
+            raise RuntimeError(f"{error_message} (invalid secret file: {path})")
+        secret = secret_path.read_text(encoding="utf-8").strip()
     if len(secret.encode("utf-8")) < 32:
         raise RuntimeError(error_message)
     return secret

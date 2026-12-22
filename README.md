@@ -16,13 +16,15 @@ A runnable Direct-to-Device (**D2D / DTD**) NTN OSS prototype for service activa
 git clone https://github.com/neetsingh/OSS.git
 cd OSS
 
-# 1. Generate .env and .local-secrets/jwt-signing-key
-./scripts/setup-dev.sh --skip-deps   # Windows: .\scripts\setup-dev.ps1 -SkipDeps
-
-# 2. Build and start all 17 containers
+# Build and start all 18 containers (auto-generates .local-secrets/jwt-signing-key on first run)
 docker compose up --build -d
 docker compose ps
 ```
+
+No manual setup is required before starting Docker:
+- **`secrets-init`** automatically generates a random 64-character hex JWT signing key at `.local-secrets/jwt-signing-key` (mounted read-only into `backend` and `inventory-api` at `/run/secrets/jwt-signing-key`) if one does not already exist.
+- **`db-migrate`** and **`kafka-init`** automatically initialize the PostgreSQL schema/seed data and Kafka topics, and `backend` seeds the default `admin` / `testuser` accounts on startup.
+- **`.env` is optional** — every variable in `docker-compose.yml` has a working default. Run `./scripts/setup-dev.sh` (Windows: `.\scripts\setup-dev.ps1`) only if you want to create a local `.env` for persistent overrides or install local Python/Node dependencies for running tests outside Docker.
 
 | Service | URL / Port | Credentials |
 |---|---|---|
@@ -46,7 +48,7 @@ To stop: `docker compose down` *(add `-v` to wipe data and reinitialize cleanly)
 | **Backend & Workers** | Python, FastAPI, Uvicorn, Pydantic v2, SQLAlchemy 2, `openpyxl` | TMF641/638 v4 API gateway, advisory-lock idempotency, outbox relay, activation orchestrator, inventory & drift reconciliation workers, and XLSX import/export |
 | **Data & Messaging** | PostgreSQL 16 (`oss` schema, 24 tables), Apache Kafka 3.9 (KRaft, `RF=1`), Kafka UI | Transactional order/outbox/inventory/RBAC persistence, durable at-least-once event streaming (`orders.submissions.v1`, `orders.dlq.v1`), and topic inspection |
 | **Observability** | OpenTelemetry (OTLP/HTTP + W3C `traceparent`), Prometheus, Grafana, Grafana Tempo, Fluent Bit | End-to-end distributed tracing (`oss.trace_span` + Tempo TraceQL), 5s/10s metrics scraping & SLO burn-rate evaluation, 3 provisioned Grafana dashboards, and structured JSON log shipping |
-| **Security & Testing** | Argon2id password hashing, HS256 JWT, Docker Compose, Pytest, `promtool` | Role-based authentication & revocable sessions, 17-container local orchestration, unit/integration test suites, and Prometheus SLO rule verification |
+| **Security & Testing** | Argon2id password hashing, HS256 JWT, Docker Compose, Pytest, `promtool` | Role-based authentication & revocable sessions, 18-container local orchestration, unit/integration test suites, and Prometheus SLO rule verification |
 
 ---
 

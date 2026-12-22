@@ -52,7 +52,10 @@ New-Item -ItemType Directory -Force -Path ".local-secrets" | Out-Null
 
 function Ensure-SecretFile {
     param([string]$Path)
-    if ((-not (Test-Path $Path)) -or ((Get-Item $Path).Length -eq 0)) {
+    if (Test-Path $Path -PathType Container) {
+        Remove-Item $Path
+    }
+    if ((-not (Test-Path $Path -PathType Leaf)) -or ((Get-Item $Path).Length -eq 0)) {
         $bytes = New-Object byte[] 32
         [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
         $hex = ($bytes | ForEach-Object { $_.ToString("x2") }) -join ""
