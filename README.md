@@ -30,7 +30,7 @@ docker compose ps
 | **API & Swagger** | `http://localhost:8000/docs` | JWT via `/auth/login` |
 | **Grafana** | `http://localhost:3000` | `admin` / `admin` |
 | **Grafana Tempo** | `http://localhost:3200` | — *(TraceQL & OTLP trace store)* |
-| **Prometheus** | `http://localhost:9090` | — |
+| **Prometheus** | `http://localhost:9090` | — *(Metrics scraping, PromQL & SLO alert evaluation)* |
 | **Kafka UI** | `http://localhost:8085` | Broker: `localhost:9092` (host) / `kafka:9092` (Docker) |
 | **PostgreSQL 16** | `localhost:5436` (`oss` schema, 24 tables) | `postgres` / `postgres` |
 
@@ -40,13 +40,13 @@ To stop: `docker compose down` *(add `-v` to wipe data and reinitialize cleanly)
 
 ## Tech Stack
 
-| Layer | Technologies |
-|---|---|
-| **Frontend** | Angular 21 (Standalone Components, Signals, Lazy Routes), TypeScript, Vitest, Nginx |
-| **Backend & Workers** | Python, FastAPI, Uvicorn, Pydantic v2, SQLAlchemy 2, `openpyxl` |
-| **Data & Messaging** | PostgreSQL 16 (`oss` schema, 24 tables), Apache Kafka 3.9 (KRaft, `RF=1`), Kafka UI |
-| **Observability** | OpenTelemetry (OTLP/HTTP + W3C `traceparent`), Prometheus, Grafana, Grafana Tempo, Fluent Bit |
-| **Security & Testing** | Argon2id password hashing, HS256 JWT, Docker Compose, Pytest, `promtool` |
+| Layer | Technologies | Purpose / Used For |
+|---|---|---|
+| **Frontend** | Angular 21 (Standalone Components, Signals, Lazy Routes), TypeScript, Vitest, Nginx | Operator & partner SPA for NTN order submission, bulk XLSX upload, order history, inventory, Drift Lab, trace tree viewer, and Service Assurance SLO simulations |
+| **Backend & Workers** | Python, FastAPI, Uvicorn, Pydantic v2, SQLAlchemy 2, `openpyxl` | TMF641/638 v4 API gateway, advisory-lock idempotency, outbox relay, activation orchestrator, inventory & drift reconciliation workers, and XLSX import/export |
+| **Data & Messaging** | PostgreSQL 16 (`oss` schema, 24 tables), Apache Kafka 3.9 (KRaft, `RF=1`), Kafka UI | Transactional order/outbox/inventory/RBAC persistence, durable at-least-once event streaming (`orders.submissions.v1`, `orders.dlq.v1`), and topic inspection |
+| **Observability** | OpenTelemetry (OTLP/HTTP + W3C `traceparent`), Prometheus, Grafana, Grafana Tempo, Fluent Bit | End-to-end distributed tracing (`oss.trace_span` + Tempo TraceQL), 5s/10s metrics scraping & SLO burn-rate evaluation, 3 provisioned Grafana dashboards, and structured JSON log shipping |
+| **Security & Testing** | Argon2id password hashing, HS256 JWT, Docker Compose, Pytest, `promtool` | Role-based authentication & revocable sessions, 17-container local orchestration, unit/integration test suites, and Prometheus SLO rule verification |
 
 ---
 
